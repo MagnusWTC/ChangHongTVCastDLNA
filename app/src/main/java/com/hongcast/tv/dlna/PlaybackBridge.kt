@@ -1,0 +1,113 @@
+package com.hongcast.tv.dlna
+
+import android.content.Context
+import android.media.AudioManager
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlin.math.roundToInt
+
+object PlaybackBridge {
+
+    enum class State { STOPPED, BUFFERING, PLAYING, PAUSED }
+
+    data class CastRequest(
+        val mediaUri: String,
+        val title: String,
+        val metaData: String
+    )
+
+    data class Snapshot(
+        val serviceReady: Boolean = false,
+        val deviceName: String = "",
+        val currentUri: String = "",
+        val currentTitle: String = "",
+        val currentMetaData: String = "",
+        val state: State = State.STOPPED,
+        val positionMs: Long = 0L,
+        val durationMs: Long = 0L
+    )
+
+    sealed interface ControlCommand {
+        data class Play(val speed: Float = 1.0f) : ControlCommand
+        data object Pause : ControlCommand
+        data object Stop : ControlCommand
+        data class Seek(val positionMs: Long) : ControlCommand
+    }
+
+    private var appContext: Context? = null
+    private var lastVolumeBeforeMute: Int = 50
+
+    private val _snapshot = MutableStateFlow(Snapshot())
+    val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
+
+    private val _castRequests = MutableSharedFlow<CastRequest>(extraBufferCapacity = 4)
+    val castRequests: SharedFlow<CastRequest> = _castRequests.asSharedFlow()
+
+    private val _commands = MutableSharedFlow<ControlCommand>(extraBufferCapacity = 16)
+    val commands: SharedFlow<ControlCommand> = _commands.asSharedFlow()
+
+    fun attachContext(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    fun setServiceReady(ready: Boolean, deviceName: String) {
+        _snapshot.update { it.copy(serviceReady = ready, deviceName = deviceName) }
+    }
+
+    fun dispatchNewMedia(uri: String, title: String, metaData: String) {
+        _snapshot.update {
+            it.copy(
+                currentUri = uri,
+                currentTitle = title,
+                currentMetaData = metaData,
+                state = State.BUFFERING,
+                positionMs = 0L
+            )
+        }
+        _castRequests.tryEmit(CastRequest(uri, title, metaData))
+    }
+
+    fun sendCommand(command: ControlCommand) {
+        _commands.tryEmit(command)
+    }
+
+    fun updatePlaybackProgress(state: State, positionMs: Long, durationMs: Long) {
+        _snapshot.update {
+            it.copy(
+                state = state,
+                positionMs = positionMs.coerceAtLeast(0L),
+                durationMs = durationMs.coerceAtLeast(0L)
+            )
+        }
+    }
+
+    fun getSystemVolumePercent(): Int {
+        val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 50
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return ((cur.toFloat() / max.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+    }
+
+    fun setSystemVolumePercent(percent: Int) {
+        val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val clamped = percent.coerceIn(0, 100)
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val target = ((clamped / 100f) * max).roundToInt()
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+    }
+
+    fun setSystemMute(mute: Boolean) {
+        if (mute) {
+            val current = getSystemVolumePercent()
+            if (current > 0) lastVolumeBeforeMute = current
+            setSystemVolumePercent(0)
+        } else {
+            setSystemVolumePercent(lastVolumeBeforeMute.coerceAtLeast(20))
+        }
+    }
+}

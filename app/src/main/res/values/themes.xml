@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.HongCastCinema" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#050608</item>
+        <item name="colorAccent">#E5A93C</item>
+    </style>
+
+    <style name="Theme.HongCastCinema.Fullscreen" parent="Theme.HongCastCinema">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>
