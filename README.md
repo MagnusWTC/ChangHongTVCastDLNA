@@ -1,9 +1,10 @@
-# 虹影投屏（HongCast TV v1.1）— 长虹 Android 9 免 ADB 极速投屏源码
+# 虹影投屏（HongCast TV v1.2）— 长虹 Android 9 免 ADB 极速投屏源码
 
-## v1.1 实机专项修复
-1. **修复 iPhone 哔哩哔哩搜不到电视**：升级多网卡显式 `MulticastSocket.joinGroup(group, networkInterface)`、补充 RFC 1123 `DATE` 响应头、补全 `dlna:X_DLNADOC (DMR-1.50)` 与标准 UPnP SCPD `argumentList`，并在电视首页新增实时 `M-SEARCH` 与 `HTTP` 抓包计数。
-2. **修复遥控器点击电池优化无反应**：新增高对比白色焦点外框选择器、启动自动聚焦、长虹精简系统多级设置页兜底与屏幕即时文字回显。
-3. **自动发布 GitHub Release**：每次推送自动编译并发布可直接下载的 `HongCastTV-Android9.apk` 到仓库右侧 **Releases**。
+## v1.2 实机发现专项修复
+1. **修复长虹电视网卡误过滤**：移除 Android TV 驱动容易误报的 `supportsMulticast()` 过滤，并增加 `WifiManager` IPv4 兜底，确保始终识别电视局域网 IP。
+2. **解决 UDP 1900 端口被系统自带投屏占用问题**：监听冲突时自动切换 **3 秒高频主动 `NOTIFY ssdp:alive`**（附 RFC 1123 `DATE` 头与双发防丢包）。
+3. **补全严格 UPnP/DLNA 协议头**：支持 `HEAD` 探测、动态 `<URLBase>`、`DATE`/`EXT` HTTP 响应头及完整 `ConnectionManager` SCPD。
+4. **电视大屏新增 Safari 连通自测地址**：直接显示 `http://<电视IP>:49152/description.xml`，5 秒区分路由器隔离与协议问题。
 
 ## 当前定制参数
 - **电视广播名称**：长虹客厅影院

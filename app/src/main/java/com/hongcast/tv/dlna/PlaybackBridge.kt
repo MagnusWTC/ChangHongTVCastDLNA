@@ -26,8 +26,11 @@ object PlaybackBridge {
         val deviceName: String = "",
         val ssdpStatus: String = "正在初始化 SSDP 组播...",
         val boundSummary: String = "检测局域网网卡中...",
+        val localIpForTest: String = "",
+        val notifySentCount: Int = 0,
         val mSearchCount: Int = 0,
         val lastSearcherIp: String = "",
+        val lastSearchSt: String = "",
         val httpRequestCount: Int = 0,
         val lastHttpPath: String = "",
         val currentUri: String = "",
@@ -65,20 +68,30 @@ object PlaybackBridge {
         _snapshot.update { it.copy(serviceReady = ready, deviceName = deviceName) }
     }
 
-    fun updateNetworkDiagnostics(ssdpStatus: String? = null, boundSummary: String? = null) {
+    fun updateNetworkDiagnostics(
+        ssdpStatus: String? = null,
+        boundSummary: String? = null,
+        localIpForTest: String? = null
+    ) {
         _snapshot.update {
             it.copy(
                 ssdpStatus = ssdpStatus ?: it.ssdpStatus,
-                boundSummary = boundSummary ?: it.boundSummary
+                boundSummary = boundSummary ?: it.boundSummary,
+                localIpForTest = localIpForTest ?: it.localIpForTest
             )
         }
     }
 
-    fun recordMSearchReceived(remoteIp: String) {
+    fun recordNotifySent() {
+        _snapshot.update { it.copy(notifySentCount = it.notifySentCount + 1) }
+    }
+
+    fun recordMSearchReceived(remoteIp: String, st: String) {
         _snapshot.update {
             it.copy(
                 mSearchCount = it.mSearchCount + 1,
-                lastSearcherIp = remoteIp
+                lastSearcherIp = remoteIp,
+                lastSearchSt = st
             )
         }
     }

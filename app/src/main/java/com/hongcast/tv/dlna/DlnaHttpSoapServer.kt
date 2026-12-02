@@ -11,7 +11,11 @@ import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URI
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 
 class DlnaHttpSoapServer(
@@ -65,7 +69,14 @@ class DlnaHttpSoapServer(
             val requestParts = lines[0].split(" ")
             if (requestParts.size < 2) return
             val method = requestParts[0].uppercase(Locale.US)
-            val path = requestParts[1].substringBefore("?")
+            val rawTarget = requestParts[1].trim()
+            val path = runCatching {
+                if (rawTarget.startsWith("http://", ignoreCase = true) || rawTarget.startsWith("https://", ignoreCase = true)) {
+                    URI(rawTarget).path ?: "/"
+                } else {
+                    rawTarget.substringBefore("?")
+                }
+            }.getOrDefault(rawTarget.substringBefore("?"))
 
             val headers = mutableMapOf<String, String>()
             for (i in 1 until lines.size) {
@@ -92,6 +103,9 @@ class DlnaHttpSoapServer(
             }
 
             PlaybackBridge.recordHttpRequest("$method $path")
+            val hostBase = headers["host"]?.takeIf { it.isNotBlank() }
+                ?: "${client.localAddress.hostAddress}:$port"
+            val isHead = method == "HEAD"
 
             when {
                 method == "SUBSCRIBE" -> {
@@ -110,17 +124,23 @@ class DlnaHttpSoapServer(
                 method == "UNSUBSCRIBE" -> {
                     writeHttp(client, "200 OK", "text/plain", "")
                 }
-                method == "GET" && (path == "/description.xml" || path == "/") -> {
-                    writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", buildDeviceDescriptionXml())
+                (method == "GET" || isHead) && (path == "/description.xml" || path == "/" || path == "/description.xml/") -> {
+                    writeHttp(
+                        client,
+                        "200 OK",
+                        "text/xml; charset=\"utf-8\"",
+                        buildDeviceDescriptionXml(hostBase),
+                        headOnly = isHead
+                    )
                 }
-                method == "GET" && path == "/scpd/avtransport.xml" -> {
-                    writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", AVTRANSPORT_SCPD)
+                (method == "GET" || isHead) && path == "/scpd/avtransport.xml" -> {
+                    writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", AVTRANSPORT_SCPD, headOnly = isHead)
                 }
-                method == "GET" && path == "/scpd/renderingcontrol.xml" -> {
-                    writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", RENDERING_SCPD)
+                (method == "GET" || isHead) && path == "/scpd/renderingcontrol.xml" -> {
+                    writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", RENDERING_SCPD, headOnly = isHead)
                 }
-                method == "GET" && path == "/scpd/connectionmanager.xml" -> {
-                    writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", CONNECTION_SCPD)
+                (method == "GET" || isHead) && path == "/scpd/connectionmanager.xml" -> {
+                    writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", CONNECTION_SCPD, headOnly = isHead)
                 }
                 method == "POST" && path == "/ctrl/avtransport" -> {
                     val action = parseSoapAction(headers["soapaction"], body)
@@ -138,7 +158,7 @@ class DlnaHttpSoapServer(
                     writeHttp(client, "200 OK", "text/xml; charset=\"utf-8\"", responseXml)
                 }
                 else -> {
-                    writeHttp(client, "404 Not Found", "text/plain", "Not Found")
+                    writeHttp(client, "404 Not Found", "text/plain", "Not Found", headOnly = isHead)
                 }
             }
         }
@@ -298,12 +318,13 @@ class DlnaHttpSoapServer(
         }
     }
 
-    private fun buildDeviceDescriptionXml(): String = """<?xml version="1.0" encoding="utf-8"?>
+    private fun buildDeviceDescriptionXml(hostBase: String): String = """<?xml version="1.0" encoding="utf-8"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0">
   <specVersion>
     <major>1</major>
     <minor>0</minor>
   </specVersion>
+  <URLBase>http://$hostBase/</URLBase>
   <device>
     <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
     <friendlyName>${escapeXml(friendlyName)}</friendlyName>
@@ -311,11 +332,12 @@ class DlnaHttpSoapServer(
     <manufacturerURL>https://www.changhong.com</manufacturerURL>
     <modelDescription>Changhong Android 9 DLNA Digital Media Renderer</modelDescription>
     <modelName>HongCast TV DMR</modelName>
-    <modelNumber>1.1</modelNumber>
+    <modelNumber>1.2</modelNumber>
     <modelURL>https://www.changhong.com</modelURL>
     <serialNumber>HC-ANDROID9-001</serialNumber>
     <UDN>uuid:$udn</UDN>
-    <dlna:X_DLNADOC xmlns:dlna="urn:schemas-dlna-org:device-1-0">DMR-1.50</dlna:X_DLNADOC>
+    <dlna:X_DLNADOC>DMR-1.50</dlna:X_DLNADOC>
+    <presentationURL>/</presentationURL>
     <serviceList>
       <service>
         <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
@@ -355,14 +377,18 @@ class DlnaHttpSoapServer(
         status: String,
         contentType: String,
         body: String,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        headOnly: Boolean = false
     ) {
         val bodyBytes = body.toByteArray(Charsets.UTF_8)
+        val rfcDate = formatHttpDate()
         val header = buildString {
             append("HTTP/1.1 $status\r\n")
+            append("DATE: $rfcDate\r\n")
+            append("EXT:\r\n")
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bodyBytes.size}\r\n")
-            append("Server: Android/9.0 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.1\r\n")
+            append("Server: Android/9.0 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.2\r\n")
             append("Connection: close\r\n")
             for ((k, v) in extraHeaders) {
                 append("$k: $v\r\n")
@@ -372,8 +398,14 @@ class DlnaHttpSoapServer(
 
         val out = socket.getOutputStream()
         out.write(header)
-        if (bodyBytes.isNotEmpty()) out.write(bodyBytes)
+        if (!headOnly && bodyBytes.isNotEmpty()) out.write(bodyBytes)
         out.flush()
+    }
+
+    private fun formatHttpDate(): String {
+        val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("GMT")
+        return fmt.format(Date())
     }
 
     private fun readUntilHeaderEnd(input: BufferedInputStream): ByteArray? {
@@ -621,11 +653,31 @@ class DlnaHttpSoapServer(
         <argument><name>ConnectionIDs</name><direction>out</direction><relatedStateVariable>CurrentConnectionIDs</relatedStateVariable></argument>
       </argumentList>
     </action>
+    <action>
+      <name>GetCurrentConnectionInfo</name>
+      <argumentList>
+        <argument><name>ConnectionID</name><direction>in</direction><relatedStateVariable>A_ARG_TYPE_ConnectionID</relatedStateVariable></argument>
+        <argument><name>RcsID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_RcsID</relatedStateVariable></argument>
+        <argument><name>AVTransportID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_AVTransportID</relatedStateVariable></argument>
+        <argument><name>ProtocolInfo</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ProtocolInfo</relatedStateVariable></argument>
+        <argument><name>PeerConnectionManager</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ConnectionManager</relatedStateVariable></argument>
+        <argument><name>PeerConnectionID</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ConnectionID</relatedStateVariable></argument>
+        <argument><name>Direction</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_Direction</relatedStateVariable></argument>
+        <argument><name>Status</name><direction>out</direction><relatedStateVariable>A_ARG_TYPE_ConnectionStatus</relatedStateVariable></argument>
+      </argumentList>
+    </action>
   </actionList>
   <serviceStateTable>
     <stateVariable sendEvents="yes"><name>SourceProtocolInfo</name><dataType>string</dataType></stateVariable>
     <stateVariable sendEvents="yes"><name>SinkProtocolInfo</name><dataType>string</dataType></stateVariable>
     <stateVariable sendEvents="yes"><name>CurrentConnectionIDs</name><dataType>string</dataType></stateVariable>
+    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ConnectionStatus</name><dataType>string</dataType></stateVariable>
+    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ConnectionManager</name><dataType>string</dataType></stateVariable>
+    <stateVariable sendEvents="no"><name>A_ARG_TYPE_Direction</name><dataType>string</dataType></stateVariable>
+    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ProtocolInfo</name><dataType>string</dataType></stateVariable>
+    <stateVariable sendEvents="no"><name>A_ARG_TYPE_ConnectionID</name><dataType>i4</dataType></stateVariable>
+    <stateVariable sendEvents="no"><name>A_ARG_TYPE_AVTransportID</name><dataType>i4</dataType></stateVariable>
+    <stateVariable sendEvents="no"><name>A_ARG_TYPE_RcsID</name><dataType>i4</dataType></stateVariable>
   </serviceStateTable>
 </scpd>"""
     }

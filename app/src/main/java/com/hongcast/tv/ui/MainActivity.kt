@@ -23,6 +23,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDeviceName: TextView
     private lateinit var tvStatusText: TextView
     private lateinit var tvIpAddress: TextView
+    private lateinit var tvSafariTestUrl: TextView
     private lateinit var tvDiagLine: TextView
     private lateinit var tvBatteryStatus: TextView
     private lateinit var tvActionFeedback: TextView
@@ -37,6 +38,7 @@ class MainActivity : AppCompatActivity() {
         tvDeviceName = findViewById(R.id.tv_device_name)
         tvStatusText = findViewById(R.id.tv_service_status)
         tvIpAddress = findViewById(R.id.tv_lan_ip)
+        tvSafariTestUrl = findViewById(R.id.tv_safari_test_url)
         tvDiagLine = findViewById(R.id.tv_diag_line)
         tvBatteryStatus = findViewById(R.id.tv_battery_status)
         tvActionFeedback = findViewById(R.id.tv_action_feedback)
@@ -61,16 +63,19 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             PlaybackBridge.snapshot.collect { snap ->
                 tvStatusText.text = snap.ssdpStatus
-                tvIpAddress.text = "绑定网卡：${snap.boundSummary}"
-                val lastInfo = if (snap.lastHttpPath.isNotEmpty()) {
-                    "最近请求：${snap.lastHttpPath}"
-                } else if (snap.lastSearcherIp.isNotEmpty()) {
-                    "最近搜索来源：${snap.lastSearcherIp}"
+                tvIpAddress.text = "绑定网卡：${snap.boundSummary}（v${BuildConfig.VERSION_NAME}）"
+                tvSafariTestUrl.text = if (snap.localIpForTest.isNotEmpty()) {
+                    "手机 Safari 连通自测：http://${snap.localIpForTest}:${BuildConfig.DLNA_HTTP_PORT}/description.xml"
                 } else {
-                    "等待 iPhone 哔哩哔哩发起局域网搜索..."
+                    "手机 Safari 连通自测：等待电视获取局域网 IP..."
+                }
+                val lastInfo = when {
+                    snap.lastHttpPath.isNotEmpty() -> "最近 HTTP：${snap.lastHttpPath}"
+                    snap.lastSearcherIp.isNotEmpty() -> "最近搜索：${snap.lastSearcherIp} (${snap.lastSearchSt})"
+                    else -> "等待 iPhone 哔哩哔哩搜索..."
                 }
                 tvDiagLine.text =
-                    "实时抓包诊断：收到手机搜索(M-SEARCH) ${snap.mSearchCount} 次 · 描述/控制请求(HTTP) ${snap.httpRequestCount} 次 · $lastInfo"
+                    "抓包诊断：主动广播(NOTIFY) ${snap.notifySentCount} 次 · 收到搜索(M-SEARCH) ${snap.mSearchCount} 次 · HTTP ${snap.httpRequestCount} 次 · $lastInfo"
             }
         }
     }

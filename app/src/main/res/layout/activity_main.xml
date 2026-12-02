@@ -44,12 +44,22 @@
         android:textSize="16sp" />
 
     <TextView
+        android:id="@+id/tv_safari_test_url"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:fontFamily="monospace"
+        android:text="手机 Safari 连通自测：检测中..."
+        android:textColor="#38BDF8"
+        android:textSize="15sp" />
+
+    <TextView
         android:id="@+id/tv_diag_line"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:fontFamily="monospace"
-        android:text="实时抓包诊断：等待 iPhone 哔哩哔哩搜索..."
+        android:text="抓包诊断：等待 iPhone 哔哩哔哩搜索..."
         android:textColor="#94A3B8"
         android:textSize="14sp" />
 

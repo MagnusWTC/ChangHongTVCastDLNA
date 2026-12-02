@@ -92,6 +92,7 @@ class DlnaReceiverService : Service() {
         ).also { it.start(serviceScope) }
 
         ssdpResponder = DlnaSsdpResponder(
+            context = applicationContext,
             udn = udn,
             httpPort = BuildConfig.DLNA_HTTP_PORT
         ).also { it.start(serviceScope) }
