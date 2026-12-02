@@ -371,13 +371,13 @@ class DlnaHttpSoapServer(
     private fun parseSoapAction(soapHeader: String?, body: String): String {
         val fromHeader = soapHeader?.trim()?.trim('"')?.substringAfter('#', "")?.trim()
         if (!fromHeader.isNullOrEmpty()) return fromHeader
-        val match = Regex("<(?:[a-zA-Z0-9_-]+:)?([A-Za-z0-9_]+)\s+xmlns").find(body)
+        val match = Regex("""<(?:[a-zA-Z0-9_-]+:)?([A-Za-z0-9_]+)\s+xmlns""").find(body)
         return match?.groupValues?.getOrNull(1) ?: "Unknown"
     }
 
     private fun extractXmlTag(xml: String, tagName: String): String? {
         val escaped = Regex.escape(tagName)
-        val regex = Regex("<$escaped(?:\s[^>]*)?>([\s\S]*?)</$escaped>", RegexOption.IGNORE_CASE)
+        val regex = Regex("<$escaped(?:\\s[^>]*)?>([\\s\\S]*?)</$escaped>", RegexOption.IGNORE_CASE)
         return regex.find(xml)?.groupValues?.getOrNull(1)
     }
 

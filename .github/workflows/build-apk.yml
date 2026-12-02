@@ -23,8 +23,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Clean deprecated v1 jUPnP files if present
+        run: find app/src/main/java -type f \( -name 'HongCastAVTransportService.kt' -o -name 'HongCastRenderingControlService.kt' \) -delete
+
       - name: Assemble Android 9 Debug APK
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --console=plain
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

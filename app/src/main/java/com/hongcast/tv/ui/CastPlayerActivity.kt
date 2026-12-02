@@ -87,7 +87,9 @@ class CastPlayerActivity : AppCompatActivity() {
         }
 
         exoPlayer = ExoPlayer.Builder(this, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(this).setDataSourceFactory(httpFactory)
+            )
             .setLoadControl(fastStartLoadControl)
             .build()
             .also { player ->
