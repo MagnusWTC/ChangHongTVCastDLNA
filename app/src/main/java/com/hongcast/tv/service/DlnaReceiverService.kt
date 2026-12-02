@@ -23,8 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import java.util.UUID
 
 class DlnaReceiverService : Service() {
@@ -46,6 +44,9 @@ class DlnaReceiverService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_REANNOUNCE) {
+            ssdpResponder?.triggerImmediateAnnounce(serviceScope)
+        }
         return START_STICKY
     }
 
@@ -92,8 +93,7 @@ class DlnaReceiverService : Service() {
 
         ssdpResponder = DlnaSsdpResponder(
             udn = udn,
-            httpPort = BuildConfig.DLNA_HTTP_PORT,
-            ipProvider = { resolveLocalIpv4() }
+            httpPort = BuildConfig.DLNA_HTTP_PORT
         ).also { it.start(serviceScope) }
 
         PlaybackBridge.setServiceReady(true, BuildConfig.DEFAULT_DEVICE_NAME)
@@ -112,25 +112,6 @@ class DlnaReceiverService : Service() {
                 startActivity(intent)
             }
         }
-    }
-
-    private fun resolveLocalIpv4(): String {
-        runCatching {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                val nif = interfaces.nextElement()
-                if (!nif.isUp || nif.isLoopback) continue
-                val addrs = nif.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val host = addr.hostAddress
-                        if (!host.isNullOrBlank()) return host
-                    }
-                }
-            }
-        }
-        return ""
     }
 
     override fun onDestroy() {
@@ -152,6 +133,7 @@ class DlnaReceiverService : Service() {
             private set
 
         const val EXTRA_TRIGGER_SOURCE = "extra_trigger_source"
+        const val ACTION_REANNOUNCE = "action_reannounce_ssdp"
         private const val NOTIFICATION_ID = 1009
         private const val TAG = "HongCastDlnaService"
     }

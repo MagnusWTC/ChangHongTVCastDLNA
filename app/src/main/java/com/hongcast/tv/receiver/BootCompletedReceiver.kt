@@ -9,11 +9,6 @@ import com.hongcast.tv.BuildConfig
 import com.hongcast.tv.service.DlnaReceiverService
 import com.hongcast.tv.ui.MainActivity
 
-/**
- * 免 ADB 开机自启广播接收器。
- * 注意：Android 9 要求应用安装后至少手动打开一次（解除 Stopped State），
- * 并且需在长虹「电视管家」中允许自启，系统才会稳定派发 BOOT_COMPLETED。
- */
 class BootCompletedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {

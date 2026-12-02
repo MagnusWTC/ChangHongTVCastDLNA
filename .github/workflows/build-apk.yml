@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -29,8 +32,18 @@ jobs:
       - name: Assemble Android 9 Debug APK
         run: gradle assembleDebug --no-daemon --console=plain
 
+      - name: Rename APK for Release
+        run: cp app/build/outputs/apk/debug/app-debug.apk HongCastTV-Android9.apk
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: HongCastTV-Android9-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: HongCastTV-Android9.apk
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          name: 虹影投屏 Android 9 (v1.1.${{ github.run_number }})
+          files: HongCastTV-Android9.apk

@@ -24,6 +24,12 @@ object PlaybackBridge {
     data class Snapshot(
         val serviceReady: Boolean = false,
         val deviceName: String = "",
+        val ssdpStatus: String = "正在初始化 SSDP 组播...",
+        val boundSummary: String = "检测局域网网卡中...",
+        val mSearchCount: Int = 0,
+        val lastSearcherIp: String = "",
+        val httpRequestCount: Int = 0,
+        val lastHttpPath: String = "",
         val currentUri: String = "",
         val currentTitle: String = "",
         val currentMetaData: String = "",
@@ -57,6 +63,33 @@ object PlaybackBridge {
 
     fun setServiceReady(ready: Boolean, deviceName: String) {
         _snapshot.update { it.copy(serviceReady = ready, deviceName = deviceName) }
+    }
+
+    fun updateNetworkDiagnostics(ssdpStatus: String? = null, boundSummary: String? = null) {
+        _snapshot.update {
+            it.copy(
+                ssdpStatus = ssdpStatus ?: it.ssdpStatus,
+                boundSummary = boundSummary ?: it.boundSummary
+            )
+        }
+    }
+
+    fun recordMSearchReceived(remoteIp: String) {
+        _snapshot.update {
+            it.copy(
+                mSearchCount = it.mSearchCount + 1,
+                lastSearcherIp = remoteIp
+            )
+        }
+    }
+
+    fun recordHttpRequest(endpoint: String) {
+        _snapshot.update {
+            it.copy(
+                httpRequestCount = it.httpRequestCount + 1,
+                lastHttpPath = endpoint
+            )
+        }
     }
 
     fun dispatchNewMedia(uri: String, title: String, metaData: String) {

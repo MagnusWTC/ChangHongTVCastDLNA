@@ -5,82 +5,122 @@
     android:background="#050608"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="56dp">
+    android:padding="48dp">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="虹影投屏 · 长虹 Android 9 极速接收端"
         android:textColor="#94A3B8"
-        android:textSize="18sp" />
+        android:textSize="17sp" />
 
     <TextView
         android:id="@+id/tv_device_name"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="10dp"
         android:text="长虹客厅影院"
         android:textColor="#F8FAFC"
-        android:textSize="48sp"
+        android:textSize="44sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/tv_service_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="18dp"
+        android:layout_marginTop="14dp"
         android:text="正在初始化局域网 SSDP 广播..."
         android:textColor="#E5A93C"
-        android:textSize="22sp" />
+        android:textSize="20sp" />
 
     <TextView
         android:id="@+id/tv_lan_ip"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:fontFamily="monospace"
-        android:text="局域网地址：检测中..."
+        android:text="绑定网卡：检测中..."
         android:textColor="#CBD5E1"
-        android:textSize="18sp" />
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/tv_diag_line"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFamily="monospace"
+        android:text="实时抓包诊断：等待 iPhone 哔哩哔哩搜索..."
+        android:textColor="#94A3B8"
+        android:textSize="14sp" />
 
     <TextView
         android:id="@+id/tv_battery_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="28dp"
+        android:layout_marginTop="20dp"
         android:text="后台保活状态：检查中..."
         android:textColor="#94A3B8"
-        android:textSize="16sp" />
+        android:textSize="15sp" />
 
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
+        android:layout_marginTop="20dp"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btn_battery_whitelist"
             android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:backgroundTint="#E5A93C"
+            android:layout_height="54dp"
+            android:background="@drawable/tv_btn_primary_bg"
             android:focusable="true"
-            android:paddingHorizontal="28dp"
-            android:text="一键申请电池白名单（免 ADB）"
+            android:focusableInTouchMode="true"
+            android:nextFocusRight="@id/btn_reannounce"
+            android:paddingHorizontal="24dp"
+            android:text="一键申请电池白名单"
             android:textColor="#090B0E"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textSize="17sp"
+            android:textStyle="bold">
+            <requestFocus />
+        </Button>
+
+        <Button
+            android:id="@+id/btn_reannounce"
+            android:layout_width="wrap_content"
+            android:layout_height="54dp"
+            android:layout_marginStart="16dp"
+            android:background="@drawable/tv_btn_secondary_bg"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:nextFocusLeft="@id/btn_battery_whitelist"
+            android:nextFocusRight="@id/btn_open_app_settings"
+            android:paddingHorizontal="24dp"
+            android:text="重新发送 DLNA 广播"
+            android:textColor="#F1F5F9"
+            android:textSize="17sp" />
 
         <Button
             android:id="@+id/btn_open_app_settings"
             android:layout_width="wrap_content"
-            android:layout_height="56dp"
-            android:layout_marginStart="20dp"
-            android:backgroundTint="#181C24"
+            android:layout_height="54dp"
+            android:layout_marginStart="16dp"
+            android:background="@drawable/tv_btn_secondary_bg"
             android:focusable="true"
-            android:paddingHorizontal="28dp"
-            android:text="打开应用权限设置"
+            android:focusableInTouchMode="true"
+            android:nextFocusLeft="@id/btn_reannounce"
+            android:paddingHorizontal="24dp"
+            android:text="打开应用设置"
             android:textColor="#F1F5F9"
-            android:textSize="18sp" />
+            android:textSize="17sp" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_action_feedback"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="遥控器提示：按左右方向键切换按钮，按确认键执行。如 iPhone 搜不到电视，请检查 iPhone「设置 → 隐私 → 本地网络 → 哔哩哔哩」是否开启。"
+        android:textColor="#E5A93C"
+        android:textSize="14sp" />
 
 </LinearLayout>

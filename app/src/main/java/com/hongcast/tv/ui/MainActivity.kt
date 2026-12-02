@@ -4,13 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Button
 import android.widget.TextView
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -19,16 +17,17 @@ import com.hongcast.tv.R
 import com.hongcast.tv.dlna.PlaybackBridge
 import com.hongcast.tv.service.DlnaReceiverService
 import kotlinx.coroutines.launch
-import java.net.Inet4Address
-import java.net.NetworkInterface
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvDeviceName: TextView
     private lateinit var tvStatusText: TextView
     private lateinit var tvIpAddress: TextView
+    private lateinit var tvDiagLine: TextView
     private lateinit var tvBatteryStatus: TextView
+    private lateinit var tvActionFeedback: TextView
     private lateinit var btnBatteryWhitelist: Button
+    private lateinit var btnReannounce: Button
     private lateinit var btnOpenAppSettings: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,12 +37,14 @@ class MainActivity : AppCompatActivity() {
         tvDeviceName = findViewById(R.id.tv_device_name)
         tvStatusText = findViewById(R.id.tv_service_status)
         tvIpAddress = findViewById(R.id.tv_lan_ip)
+        tvDiagLine = findViewById(R.id.tv_diag_line)
         tvBatteryStatus = findViewById(R.id.tv_battery_status)
+        tvActionFeedback = findViewById(R.id.tv_action_feedback)
         btnBatteryWhitelist = findViewById(R.id.btn_battery_whitelist)
+        btnReannounce = findViewById(R.id.btn_reannounce)
         btnOpenAppSettings = findViewById(R.id.btn_open_app_settings)
 
         tvDeviceName.text = BuildConfig.DEFAULT_DEVICE_NAME
-        tvIpAddress.text = "局域网地址：${resolveLocalIpv4()}:49152"
 
         val intent = Intent(this, DlnaReceiverService::class.java).apply {
             putExtra(DlnaReceiverService.EXTRA_TRIGGER_SOURCE, "manual_home_launch")
@@ -51,15 +52,25 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.startForegroundService(this, intent)
 
         btnBatteryWhitelist.setOnClickListener { requestIgnoreBatteryOptimizationsSafely() }
+        btnReannounce.setOnClickListener { triggerReannounce() }
         btnOpenAppSettings.setOnClickListener { openSystemAppDetailSettings() }
+
+        // 电视端必须显式请求初始焦点，否则直接按遥控器确认键无响应
+        btnBatteryWhitelist.post { btnBatteryWhitelist.requestFocus() }
 
         lifecycleScope.launch {
             PlaybackBridge.snapshot.collect { snap ->
-                tvStatusText.text = if (snap.serviceReady) {
-                    "DLNA 广播在线 · 请在 iPhone 哔哩哔哩点击「TV 投屏」"
+                tvStatusText.text = snap.ssdpStatus
+                tvIpAddress.text = "绑定网卡：${snap.boundSummary}"
+                val lastInfo = if (snap.lastHttpPath.isNotEmpty()) {
+                    "最近请求：${snap.lastHttpPath}"
+                } else if (snap.lastSearcherIp.isNotEmpty()) {
+                    "最近搜索来源：${snap.lastSearcherIp}"
                 } else {
-                    "正在初始化局域网 SSDP 广播..."
+                    "等待 iPhone 哔哩哔哩发起局域网搜索..."
                 }
+                tvDiagLine.text =
+                    "实时抓包诊断：收到手机搜索(M-SEARCH) ${snap.mSearchCount} 次 · 描述/控制请求(HTTP) ${snap.httpRequestCount} 次 · $lastInfo"
             }
         }
     }
@@ -73,65 +84,70 @@ class MainActivity : AppCompatActivity() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         val ignored = pm?.isIgnoringBatteryOptimizations(packageName) == true
         tvBatteryStatus.text = if (ignored) {
-            "后台保活状态：已豁免电池优化（推荐再于长虹电视管家开启自启）"
+            "后台保活状态：已豁免电池优化（建议再于长虹电视管家开启自启）"
         } else {
-            "后台保活状态：尚未豁免电池优化（请按遥控器确认键点击下方按钮授权）"
+            "后台保活状态：尚未豁免电池优化（部分长虹电视精简了此系统页，可直接在「电视管家」开启自启）"
         }
+    }
+
+    private fun triggerReannounce() {
+        val intent = Intent(this, DlnaReceiverService::class.java).apply {
+            action = DlnaReceiverService.ACTION_REANNOUNCE
+        }
+        ContextCompat.startForegroundService(this, intent)
+        tvActionFeedback.text = "已重新向局域网发送 DLNA 上线广播，请立即在 iPhone 哔哩哔哩点击「TV 投屏」刷新列表。"
     }
 
     @SuppressLint("BatteryLife")
     private fun requestIgnoreBatteryOptimizationsSafely() {
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm?.isIgnoringBatteryOptimizations(packageName) == true) {
-            Toast.makeText(this, "已处于电池优化白名单中", Toast.LENGTH_SHORT).show()
+            tvActionFeedback.text = "当前应用已在电池优化白名单中，无需重复授权。"
             return
         }
-        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+
+        // 长虹 Android 9 固件经常精简原生电池弹窗：按顺序验证可用页面并立即给出大屏文字反馈
+        val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:$packageName")
         }
-        runCatching {
-            startActivity(intent)
-        }.onFailure {
-            Toast.makeText(
-                this,
-                "当前长虹系统精简了电池弹窗，已为您跳转应用权限详情页",
-                Toast.LENGTH_LONG
-            ).show()
-            openSystemAppDetailSettings()
+        if (directIntent.resolveActivity(packageManager) != null) {
+            val ok = runCatching { startActivity(directIntent) }.isSuccess
+            if (ok) {
+                tvActionFeedback.text =
+                    "已请求打开系统电池优化弹窗；若长虹系统无弹窗返回，请点击右侧「打开应用设置」或去长虹「电视管家」设置白名单。"
+                return
+            }
         }
+
+        val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        if (listIntent.resolveActivity(packageManager) != null &&
+            runCatching { startActivity(listIntent) }.isSuccess
+        ) {
+            tvActionFeedback.text = "已跳转系统电池优化列表，请找到本应用并设为「不优化」。"
+            return
+        }
+
+        tvActionFeedback.text =
+            "检测到长虹 Android 9 系统精简了电池优化界面，正在为您打开应用权限详情页；也可返回桌面在「电视管家」开启自启。"
+        openSystemAppDetailSettings()
     }
 
     private fun openSystemAppDetailSettings() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        val detailIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.parse("package:$packageName")
         }
-        runCatching { startActivity(intent) }
-            .onFailure {
-                Toast.makeText(this, "请按遥控器返回桌面，打开「电视管家」开启本应用自启", Toast.LENGTH_LONG).show()
-            }
-    }
+        if (detailIntent.resolveActivity(packageManager) != null &&
+            runCatching { startActivity(detailIntent) }.isSuccess
+        ) {
+            tvActionFeedback.text = "已打开应用详情页，请检查权限与后台运行设置。"
+            return
+        }
 
-    private fun resolveLocalIpv4(): String {
-        runCatching {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                val nif = interfaces.nextElement()
-                if (!nif.isUp || nif.isLoopback) continue
-                val addrs = nif.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        return addr.hostAddress ?: "未获取"
-                    }
-                }
-            }
+        val fallbackSettings = Intent(Settings.ACTION_SETTINGS)
+        if (runCatching { startActivity(fallbackSettings) }.isSuccess) {
+            tvActionFeedback.text = "已打开长虹系统设置，请进入「应用管理 / 电视管家」开启自启白名单。"
+        } else {
+            tvActionFeedback.text = "当前固件限制直接跳转设置，请按遥控器主页键手动打开「电视管家」开启自启。"
         }
-        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        @Suppress("DEPRECATION")
-        val ip = wifi?.connectionInfo?.ipAddress ?: 0
-        if (ip != 0) {
-            return "${ip and 0xff}.${ip shr 8 and 0xff}.${ip shr 16 and 0xff}.${ip shr 24 and 0xff}"
-        }
-        return "等待连接局域网"
     }
 }
