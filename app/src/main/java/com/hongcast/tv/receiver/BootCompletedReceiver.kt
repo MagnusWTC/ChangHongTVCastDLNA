@@ -26,13 +26,11 @@ class BootCompletedReceiver : BroadcastReceiver() {
             action == "android.intent.action.QUICKBOOT_POWERON" ||
             action == "com.htc.intent.action.QUICKBOOT_POWERON"
         ) {
-            // 1. 优先拉起前台 DLNA 守护服务，让 iPhone B 站秒级发现本电视
             val serviceIntent = Intent(context, DlnaReceiverService::class.java).apply {
                 putExtra(DlnaReceiverService.EXTRA_TRIGGER_SOURCE, action)
             }
             ContextCompat.startForegroundService(context, serviceIntent)
 
-            // 2. 若用户选择了「开机直接展示待命大屏」，利用 targetSdk 28 权限拉起首页
             if (BuildConfig.LAUNCH_UI_ON_BOOT) {
                 val uiIntent = Intent(context, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

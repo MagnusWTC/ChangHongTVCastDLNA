@@ -45,7 +45,6 @@ class MainActivity : AppCompatActivity() {
         tvDeviceName.text = BuildConfig.DEFAULT_DEVICE_NAME
         tvIpAddress.text = "局域网地址：${resolveLocalIpv4()}:49152"
 
-        // 启动常驻 DLNA 前台服务（首次手动启动即可解除系统 Stopped State）
         val intent = Intent(this, DlnaReceiverService::class.java).apply {
             putExtra(DlnaReceiverService.EXTRA_TRIGGER_SOURCE, "manual_home_launch")
         }
@@ -90,7 +89,6 @@ class MainActivity : AppCompatActivity() {
         val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:$packageName")
         }
-        // 部分长虹精简 Android 9 固件移除了该系统界面，必须 try/catch 兜底防止崩溃
         runCatching {
             startActivity(intent)
         }.onFailure {
@@ -116,9 +114,12 @@ class MainActivity : AppCompatActivity() {
     private fun resolveLocalIpv4(): String {
         runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces()
-            for (nif in interfaces) {
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
                 if (!nif.isUp || nif.isLoopback) continue
-                for (addr in nif.inetAddresses) {
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         return addr.hostAddress ?: "未获取"
                     }

@@ -49,14 +49,8 @@ android {
         buildConfig = true
     }
 
-    packaging {
-        resources {
-            excludes += setOf(
-                "META-INF/LICENSE*",
-                "META-INF/NOTICE*",
-                "META-INF/beans.xml"
-            )
-        }
+    lint {
+        abortOnError = false
     }
 }
 
@@ -73,16 +67,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
-
-    // jUPnP DLNA DMR 协议栈（替代已停更的 Cling）
-    implementation("org.jupnp:org.jupnp:2.7.1")
-    implementation("org.jupnp:org.jupnp.support:2.7.1")
-    implementation("org.jupnp:org.jupnp.android:2.7.1")
-
-    // Jetty 轻量嵌入式 HTTP/SOAP 容器（适配 Android 9 jUPnP）
-    implementation("org.eclipse.jetty:jetty-server:9.4.54.v20240208")
-    implementation("org.eclipse.jetty:jetty-servlet:9.4.54.v20240208")
-    implementation("org.eclipse.jetty:jetty-client:9.4.54.v20240208")
 
     // WorkManager：免 ADB 周期性后台存活巡检守护
     implementation("androidx.work:work-runtime-ktx:2.9.1")

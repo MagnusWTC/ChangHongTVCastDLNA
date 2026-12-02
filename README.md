@@ -4,6 +4,7 @@
 - **电视广播名称**：长虹客厅影院
 - **应用包名**：`com.hongcast.tv`
 - **DLNA 本地端口**：`49152`
+- **协议栈架构**：纯 Kotlin 内置 DLNA 1.5（SSDP + HTTP/SOAP）+ Jetpack Media3 ExoPlayer 硬件解码（零第三方 DLNA 库依赖，编译快速、体积轻量）
 - **目标系统兼容**：`minSdk = 28` / `targetSdk = 28`（专攻长虹 Android 9 无 ADB 后台秒拉播放页）
 - **开机运行模式**：开机后台静默运行，投屏时秒拉全屏播放
 - **WorkManager 周期防杀守护**：已开启（15 分钟巡检）
@@ -11,7 +12,7 @@
 ## 一、获取可直接安装的 APK（两种方式任选）
 
 ### 方式 1：免装软件，GitHub 云端 2 分钟自动编译 APK（最省事）
-1. 在 GitHub 新建一个私有或公开仓库，将本压缩包解压后的全部文件上传至仓库根目录（确保包含 `.github/workflows/build-apk.yml`）。
+1. 将本压缩包解压后的全部文件替换上传到您的 GitHub 仓库根目录（确保包含 `.github/workflows/build-apk.yml`）。
 2. 点击仓库顶部的 **Actions** 选项卡，等待 **Build Changhong Android 9 APK** 自动运行完成（约 2 分钟）。
 3. 进入该次运行记录页面，在底部 **Artifacts** 区域点击 **HongCastTV-Android9-APK** 即可直接下载 `app-debug.apk`！
 

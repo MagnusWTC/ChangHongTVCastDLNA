@@ -9,7 +9,6 @@
         android:id="@+id/cinema_player_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        app:controller_layout_id="@layout/exo_player_control_view"
         app:resize_mode="fit"
         app:show_timeout="3500"
         app:use_controller="true" />

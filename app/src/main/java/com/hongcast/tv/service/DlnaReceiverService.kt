@@ -13,8 +13,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.hongcast.tv.BuildConfig
 import com.hongcast.tv.HongCastApp
-import com.hongcast.tv.dlna.HongCastAVTransportService
-import com.hongcast.tv.dlna.HongCastRenderingControlService
+import com.hongcast.tv.dlna.DlnaHttpSoapServer
+import com.hongcast.tv.dlna.DlnaSsdpResponder
 import com.hongcast.tv.dlna.PlaybackBridge
 import com.hongcast.tv.ui.CastPlayerActivity
 import com.hongcast.tv.ui.MainActivity
@@ -23,25 +23,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import org.jupnp.UpnpService
-import org.jupnp.UpnpServiceImpl
-import org.jupnp.android.AndroidUpnpServiceConfiguration
-import org.jupnp.binding.annotations.AnnotationLocalServiceBinder
-import org.jupnp.model.DefaultServiceManager
-import org.jupnp.model.meta.DeviceDetails
-import org.jupnp.model.meta.DeviceIdentity
-import org.jupnp.model.meta.LocalDevice
-import org.jupnp.model.meta.LocalService
-import org.jupnp.model.meta.ManufacturerDetails
-import org.jupnp.model.meta.ModelDetails
-import org.jupnp.model.types.UDADeviceType
-import org.jupnp.model.types.UDN
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.UUID
 
 class DlnaReceiverService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var upnpService: UpnpService? = null
+    private var httpServer: DlnaHttpSoapServer? = null
+    private var ssdpResponder: DlnaSsdpResponder? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -51,12 +41,11 @@ class DlnaReceiverService : Service() {
         PlaybackBridge.attachContext(applicationContext)
         startForeground(NOTIFICATION_ID, buildPersistentNotification())
         acquireNetworkAndCpuLocks()
-        registerMediaRendererAsync()
+        startDlnaStack()
         observeIncomingCastRequests()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // START_STICKY：若系统内存紧张终止服务，空闲后尽量重建
         return START_STICKY
     }
 
@@ -65,10 +54,10 @@ class DlnaReceiverService : Service() {
             this,
             0,
             Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, HongCastApp.CHANNEL_DLNA_SERVICE)
-            .setContentTitle("长虹客厅影院 · 投屏待命中")
+            .setContentTitle("${BuildConfig.DEFAULT_DEVICE_NAME} · 投屏待命中")
             .setContentText("已开启 DLNA 局域网广播，可在 iPhone 哔哩哔哩中直接投屏")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)
@@ -90,59 +79,25 @@ class DlnaReceiverService : Service() {
         }
     }
 
-    private fun registerMediaRendererAsync() {
-        serviceScope.launch {
-            runCatching {
-                val config = object : AndroidUpnpServiceConfiguration() {
-                    override fun getRegistryMaintenanceIntervalMillis(): Int = 3000
-                }
-                val service = UpnpServiceImpl(config)
-                service.startup()
-                service.registry.addDevice(createLocalMediaRendererDevice())
-                upnpService = service
-                PlaybackBridge.setServiceReady(true, BuildConfig.DEFAULT_DEVICE_NAME)
-                Log.i(TAG, "DLNA MediaRenderer 广播已上线: ${BuildConfig.DEFAULT_DEVICE_NAME}")
-            }.onFailure {
-                Log.e(TAG, "启动 jUPnP 服务失败", it)
-                PlaybackBridge.setServiceReady(false, BuildConfig.DEFAULT_DEVICE_NAME)
-            }
-        }
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun createLocalMediaRendererDevice(): LocalDevice {
+    private fun startDlnaStack() {
         val androidId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
             ?: "changhong-tv"
-        val stableUuid = UUID.nameUUIDFromBytes("hongcast-$androidId".toByteArray())
-        val identity = DeviceIdentity(UDN(stableUuid))
-        val type = UDADeviceType("MediaRenderer", 1)
+        val udn = UUID.nameUUIDFromBytes("hongcast-$androidId".toByteArray()).toString()
 
-        val details = DeviceDetails(
-            BuildConfig.DEFAULT_DEVICE_NAME,
-            ManufacturerDetails("Changhong HongCast"),
-            ModelDetails("HongCast Android9 DMR", "iOS Bilibili Ultra-Fast DLNA Receiver", "1.0")
-        )
+        httpServer = DlnaHttpSoapServer(
+            port = BuildConfig.DLNA_HTTP_PORT,
+            udn = udn,
+            friendlyName = BuildConfig.DEFAULT_DEVICE_NAME
+        ).also { it.start(serviceScope) }
 
-        val avTransportService = AnnotationLocalServiceBinder()
-            .read(HongCastAVTransportService::class.java) as LocalService<HongCastAVTransportService>
-        avTransportService.manager = DefaultServiceManager(
-            avTransportService,
-            HongCastAVTransportService::class.java
-        )
+        ssdpResponder = DlnaSsdpResponder(
+            udn = udn,
+            httpPort = BuildConfig.DLNA_HTTP_PORT,
+            ipProvider = { resolveLocalIpv4() }
+        ).also { it.start(serviceScope) }
 
-        val renderingControlService = AnnotationLocalServiceBinder()
-            .read(HongCastRenderingControlService::class.java) as LocalService<HongCastRenderingControlService>
-        renderingControlService.manager = DefaultServiceManager(
-            renderingControlService,
-            HongCastRenderingControlService::class.java
-        )
-
-        return LocalDevice(
-            identity,
-            type,
-            details,
-            arrayOf(avTransportService, renderingControlService)
-        )
+        PlaybackBridge.setServiceReady(true, BuildConfig.DEFAULT_DEVICE_NAME)
+        Log.i(TAG, "纯 Kotlin DLNA DMR 服务已启动: ${BuildConfig.DEFAULT_DEVICE_NAME}")
     }
 
     private fun observeIncomingCastRequests() {
@@ -159,11 +114,31 @@ class DlnaReceiverService : Service() {
         }
     }
 
+    private fun resolveLocalIpv4(): String {
+        runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            while (interfaces != null && interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val host = addr.hostAddress
+                        if (!host.isNullOrBlank()) return host
+                    }
+                }
+            }
+        }
+        return ""
+    }
+
     override fun onDestroy() {
         isRunning = false
         PlaybackBridge.setServiceReady(false, BuildConfig.DEFAULT_DEVICE_NAME)
+        ssdpResponder?.stop()
+        httpServer?.stop()
         serviceScope.cancel()
-        runCatching { upnpService?.shutdown() }
         if (multicastLock?.isHeld == true) multicastLock?.release()
         if (wakeLock?.isHeld == true) wakeLock?.release()
         super.onDestroy()

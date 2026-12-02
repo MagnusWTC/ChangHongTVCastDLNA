@@ -54,7 +54,6 @@ class CastPlayerActivity : AppCompatActivity() {
     }
 
     private fun initMedia3Player() {
-        // 1. B 站 CDN 兼容请求头（解决部分清晰度 403 拒播）
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(8_000)
@@ -67,17 +66,15 @@ class CastPlayerActivity : AppCompatActivity() {
             )
         }
 
-        // 2. 秒级起播低延迟缓冲策略（600ms 即出画面）
         val fastStartLoadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                15_000, // minBufferMs
-                45_000, // maxBufferMs
-                600,    // bufferForPlaybackMs（秒级起播核心）
-                1_500   // bufferForPlaybackAfterRebufferMs
+                15_000,
+                45_000,
+                600,
+                1_500
             )
             .build()
 
-        // 3. Android TV 硬件 MediaCodec 解码优先
         val renderersFactory = DefaultRenderersFactory(this).apply {
             setExtensionRendererMode(
                 if (BuildConfig.PREFER_HW_DECODER) {
@@ -122,7 +119,6 @@ class CastPlayerActivity : AppCompatActivity() {
             playWhenReady = true
         }
 
-        // 标题浮层 4 秒后自动淡出，保持纯粹影院观感
         tvOverlayTitle.postDelayed({
             tvOverlayTitle.visibility = View.GONE
         }, 4_000)
@@ -175,7 +171,6 @@ class CastPlayerActivity : AppCompatActivity() {
         )
     }
 
-    // 长虹遥控器方向键快捷键支持
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val player = exoPlayer
