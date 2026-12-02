@@ -29,7 +29,11 @@ object PlaybackBridge {
         val localIpForTest: String = "",
         val notifySentCount: Int = 0,
         val mSearchCount: Int = 0,
+        val selfSearchCount: Int = 0,
+        val replySentCount: Int = 0,
+        val lastReplyStatus: String = "待回包",
         val lastSearcherIp: String = "",
+        val lastSearcherPort: Int = 0,
         val lastSearchSt: String = "",
         val httpRequestCount: Int = 0,
         val lastHttpPath: String = "",
@@ -86,12 +90,26 @@ object PlaybackBridge {
         _snapshot.update { it.copy(notifySentCount = it.notifySentCount + 1) }
     }
 
-    fun recordMSearchReceived(remoteIp: String, st: String) {
+    fun recordSelfSearch() {
+        _snapshot.update { it.copy(selfSearchCount = it.selfSearchCount + 1) }
+    }
+
+    fun recordExternalMSearch(remoteIp: String, remotePort: Int, st: String) {
         _snapshot.update {
             it.copy(
                 mSearchCount = it.mSearchCount + 1,
                 lastSearcherIp = remoteIp,
+                lastSearcherPort = remotePort,
                 lastSearchSt = st
+            )
+        }
+    }
+
+    fun recordReplyOutcome(success: Boolean, status: String) {
+        _snapshot.update {
+            it.copy(
+                replySentCount = if (success) it.replySentCount + 1 else it.replySentCount,
+                lastReplyStatus = status
             )
         }
     }

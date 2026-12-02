@@ -25,6 +25,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvIpAddress: TextView
     private lateinit var tvSafariTestUrl: TextView
     private lateinit var tvDiagLine: TextView
+    private lateinit var tvLastSearchDetail: TextView
     private lateinit var tvBatteryStatus: TextView
     private lateinit var tvActionFeedback: TextView
     private lateinit var btnBatteryWhitelist: Button
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity() {
         tvIpAddress = findViewById(R.id.tv_lan_ip)
         tvSafariTestUrl = findViewById(R.id.tv_safari_test_url)
         tvDiagLine = findViewById(R.id.tv_diag_line)
+        tvLastSearchDetail = findViewById(R.id.tv_last_search_detail)
         tvBatteryStatus = findViewById(R.id.tv_battery_status)
         tvActionFeedback = findViewById(R.id.tv_action_feedback)
         btnBatteryWhitelist = findViewById(R.id.btn_battery_whitelist)
@@ -69,13 +71,14 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     "手机 Safari 连通自测：等待电视获取局域网 IP..."
                 }
-                val lastInfo = when {
-                    snap.lastHttpPath.isNotEmpty() -> "最近 HTTP：${snap.lastHttpPath}"
-                    snap.lastSearcherIp.isNotEmpty() -> "最近搜索：${snap.lastSearcherIp} (${snap.lastSearchSt})"
-                    else -> "等待 iPhone 哔哩哔哩搜索..."
-                }
                 tvDiagLine.text =
-                    "抓包诊断：主动广播(NOTIFY) ${snap.notifySentCount} 次 · 收到搜索(M-SEARCH) ${snap.mSearchCount} 次 · HTTP ${snap.httpRequestCount} 次 · $lastInfo"
+                    "抓包计数：主动广播 ${snap.notifySentCount} 次 · 外机搜索 ${snap.mSearchCount} 次（已回包 ${snap.replySentCount} 次）· HTTP ${snap.httpRequestCount} 次"
+                tvLastSearchDetail.text = if (snap.lastSearcherIp.isNotEmpty()) {
+                    val httpSuffix = if (snap.lastHttpPath.isNotEmpty()) " | 最近HTTP=${snap.lastHttpPath}" else ""
+                    "最近外机搜索：${snap.lastSearcherIp}:${snap.lastSearcherPort} | ST=${snap.lastSearchSt} | 回包=${snap.lastReplyStatus}$httpSuffix"
+                } else {
+                    "最近外机搜索：等待 iPhone 哔哩哔哩点击「刷新」..."
+                }
             }
         }
     }

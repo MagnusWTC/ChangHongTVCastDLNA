@@ -59,9 +59,19 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:fontFamily="monospace"
-        android:text="抓包诊断：等待 iPhone 哔哩哔哩搜索..."
-        android:textColor="#94A3B8"
+        android:text="抓包计数：等待 iPhone 哔哩哔哩搜索..."
+        android:textColor="#CBD5E1"
         android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/tv_last_search_detail"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="monospace"
+        android:text="最近外机搜索：等待 iPhone 哔哩哔哩点击「刷新」..."
+        android:textColor="#4ADE80"
+        android:textSize="13sp" />
 
     <TextView
         android:id="@+id/tv_battery_status"
