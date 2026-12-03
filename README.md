@@ -1,9 +1,9 @@
-# 虹影投屏（HongCast TV v1.3）— 长虹 Android 9 免 ADB 极速投屏源码
+# 虹影投屏（HongCast TV v1.4）— 长虹 Android 9 免 ADB 极速投屏源码
 
-## v1.3 实机发现核心修复（解决有 M-SEARCH 却无 HTTP 请求）
-1. **改用 UDP 1900 原口回包（对齐 Macast / 标准 UPnP 1.0）**：收到 iPhone 哔哩哔哩 `M-SEARCH` 后直接通过 1900 监听套接字回包（并异步双发 + 临时口兜底），解决部分路由器与 iOS 客户端丢弃非 1900 源端口回包的问题。
-2. **异步非阻塞处理与精确 ST 匹配**：不再阻塞 1900 接收循环，严格按 UPnP 1.0 第 1.3.3 节返回与手机查询一致的 `ST` 与精简标准响应头。
-3. **独立绿色诊断行**：电视大屏直接显示外机 `IP:端口 | ST | 回包状态` 与 `已回包次数`，一眼定位 B 站投屏握手全流程。
+## v1.4 实机抓包精准修复（针对 ST=upnp:rootdevice）
+1. **针对 `ST=upnp:rootdevice` 同时回传 4 条核心记录**：包含 `upnp:rootdevice`、`MediaRenderer:1`、`AVTransport:1`、`RenderingControl:1`，解决 iOS 客户端只过滤含 `AVTransport`/`MediaRenderer` 报文的问题。
+2. **双大小写头兼容（`LOCATION:` + `Location:`）**：1900 原口同时发出标准大写头与首字母大写头，通吃所有大小写敏感的 iOS DLNA SDK（CLUPnP/乐播/Platinum）。
+3. **新增同网/同机自带投屏报文探测**：电视首页自动显示长虹自带投屏的 SSDP 应答地址与所有收到过的 `ST` 种类。
 
 ## 当前定制参数
 - **电视广播名称**：长虹客厅影院

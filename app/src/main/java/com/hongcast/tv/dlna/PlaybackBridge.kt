@@ -35,6 +35,8 @@ object PlaybackBridge {
         val lastSearcherIp: String = "",
         val lastSearcherPort: Int = 0,
         val lastSearchSt: String = "",
+        val seenSearchTargets: List<String> = emptyList(),
+        val peerDlnaSummary: String = "同网其他DLNA探测中...",
         val httpRequestCount: Int = 0,
         val lastHttpPath: String = "",
         val currentUri: String = "",
@@ -96,13 +98,23 @@ object PlaybackBridge {
 
     fun recordExternalMSearch(remoteIp: String, remotePort: Int, st: String) {
         _snapshot.update {
+            val nextTargets = if (st in it.seenSearchTargets || it.seenSearchTargets.size >= 6) {
+                it.seenSearchTargets
+            } else {
+                it.seenSearchTargets + st
+            }
             it.copy(
                 mSearchCount = it.mSearchCount + 1,
                 lastSearcherIp = remoteIp,
                 lastSearcherPort = remotePort,
-                lastSearchSt = st
+                lastSearchSt = st,
+                seenSearchTargets = nextTargets
             )
         }
+    }
+
+    fun updatePeerDlnaSummary(summary: String) {
+        _snapshot.update { it.copy(peerDlnaSummary = summary) }
     }
 
     fun recordReplyOutcome(success: Boolean, status: String) {

@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvSafariTestUrl: TextView
     private lateinit var tvDiagLine: TextView
     private lateinit var tvLastSearchDetail: TextView
+    private lateinit var tvPeerDlnaInfo: TextView
     private lateinit var tvBatteryStatus: TextView
     private lateinit var tvActionFeedback: TextView
     private lateinit var btnBatteryWhitelist: Button
@@ -42,6 +43,7 @@ class MainActivity : AppCompatActivity() {
         tvSafariTestUrl = findViewById(R.id.tv_safari_test_url)
         tvDiagLine = findViewById(R.id.tv_diag_line)
         tvLastSearchDetail = findViewById(R.id.tv_last_search_detail)
+        tvPeerDlnaInfo = findViewById(R.id.tv_peer_dlna_info)
         tvBatteryStatus = findViewById(R.id.tv_battery_status)
         tvActionFeedback = findViewById(R.id.tv_action_feedback)
         btnBatteryWhitelist = findViewById(R.id.btn_battery_whitelist)
@@ -74,11 +76,13 @@ class MainActivity : AppCompatActivity() {
                 tvDiagLine.text =
                     "抓包计数：主动广播 ${snap.notifySentCount} 次 · 外机搜索 ${snap.mSearchCount} 次（已回包 ${snap.replySentCount} 次）· HTTP ${snap.httpRequestCount} 次"
                 tvLastSearchDetail.text = if (snap.lastSearcherIp.isNotEmpty()) {
-                    val httpSuffix = if (snap.lastHttpPath.isNotEmpty()) " | 最近HTTP=${snap.lastHttpPath}" else ""
-                    "最近外机搜索：${snap.lastSearcherIp}:${snap.lastSearcherPort} | ST=${snap.lastSearchSt} | 回包=${snap.lastReplyStatus}$httpSuffix"
+                    val stAll = snap.seenSearchTargets.joinToString(", ")
+                    val httpSuffix = if (snap.lastHttpPath.isNotEmpty()) " | HTTP=${snap.lastHttpPath}" else ""
+                    "最近外机：${snap.lastSearcherIp}:${snap.lastSearcherPort} | 回包=${snap.lastReplyStatus} | 收到ST=[$stAll]$httpSuffix"
                 } else {
                     "最近外机搜索：等待 iPhone 哔哩哔哩点击「刷新」..."
                 }
+                tvPeerDlnaInfo.text = snap.peerDlnaSummary
             }
         }
     }

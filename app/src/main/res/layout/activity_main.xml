@@ -74,6 +74,16 @@
         android:textSize="13sp" />
 
     <TextView
+        android:id="@+id/tv_peer_dlna_info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="monospace"
+        android:text="同网其他DLNA探测中..."
+        android:textColor="#94A3B8"
+        android:textSize="12sp" />
+
+    <TextView
         android:id="@+id/tv_battery_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"

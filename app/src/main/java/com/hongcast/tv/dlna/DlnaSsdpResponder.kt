@@ -79,13 +79,12 @@ class DlnaSsdpResponder(
                     val packet = DatagramPacket(buffer, buffer.size)
                     socket.receive(packet)
                     val message = String(packet.data, 0, packet.length, Charsets.UTF_8)
-                    if (message.startsWith("M-SEARCH", ignoreCase = true)) {
-                        val remoteAddr = packet.address
-                        val remoteIp = remoteAddr.hostAddress ?: "unknown"
-                        val remotePort = packet.port
-                        val stLine = extractStHeader(message)
+                    val remoteAddr = packet.address
+                    val remoteIp = remoteAddr.hostAddress ?: "unknown"
+                    val remotePort = packet.port
 
-                        // 忽略电视本机自己发出的搜索包，避免自环干扰诊断显示
+                    if (message.startsWith("M-SEARCH", ignoreCase = true)) {
+                        val stLine = extractHeader(message, "ST") ?: "ssdp:all"
                         val localIps = cachedInterfaces.map { it.ip }
                         if (remoteIp in localIps || remoteIp == "127.0.0.1") {
                             PlaybackBridge.recordSelfSearch()
@@ -93,9 +92,17 @@ class DlnaSsdpResponder(
                         }
 
                         PlaybackBridge.recordExternalMSearch(remoteIp, remotePort, stLine)
-                        // 异步非阻塞回包，绝不阻塞 UDP 1900 接收循环
                         scope.launch(Dispatchers.IO) {
                             handleMSearchAsync(stLine, remoteAddr, remotePort)
+                        }
+                    } else if (message.startsWith("NOTIFY", ignoreCase = true) && !message.contains(udn, ignoreCase = true)) {
+                        val loc = extractHeader(message, "LOCATION")
+                        val nt = extractHeader(message, "NT")
+                        val srv = extractHeader(message, "SERVER")
+                        if (!loc.isNullOrBlank()) {
+                            PlaybackBridge.updatePeerDlnaSummary(
+                                "同网其他广播($remoteIp)：$loc | NT=${nt ?: "-"} | ${srv?.take(32) ?: "-"}"
+                            )
                         }
                     }
                 }
@@ -121,6 +128,12 @@ class DlnaSsdpResponder(
                 delay(3_000L)
             }
         }
+
+        // 启动 2 秒后主动探测同机（长虹自带投屏）的 SSDP 响应报文，展示在屏幕用于对照
+        scope.launch(Dispatchers.IO) {
+            delay(2_000L)
+            probeOtherLocalDlna()
+        }
     }
 
     fun triggerImmediateAnnounce(scope: CoroutineScope) {
@@ -136,6 +149,7 @@ class DlnaSsdpResponder(
             sendNotifyAll("ssdp:alive")
             delay(250L)
             sendNotifyAll("ssdp:alive")
+            probeOtherLocalDlna()
         }
     }
 
@@ -145,6 +159,42 @@ class DlnaSsdpResponder(
         runCatching { sendNotifyAll("ssdp:byebye") }
         runCatching { multicastSocket?.close() }
         multicastSocket = null
+    }
+
+    private fun probeOtherLocalDlna() {
+        runCatching {
+            val group = InetAddress.getByName(SSDP_ADDR)
+            val probePayload = (
+                "M-SEARCH * HTTP/1.1\r\n" +
+                    "HOST: $SSDP_ADDR:$SSDP_PORT\r\n" +
+                    "MAN: \"ssdp:discover\"\r\n" +
+                    "MX: 1\r\n" +
+                    "ST: upnp:rootdevice\r\n\r\n"
+                ).toByteArray(Charsets.UTF_8)
+
+            DatagramSocket().use { sock ->
+                sock.soTimeout = 1_500
+                sock.send(DatagramPacket(probePayload, probePayload.size, group, SSDP_PORT))
+                val buf = ByteArray(4096)
+                val deadline = System.currentTimeMillis() + 1_600L
+                val foundPeers = mutableListOf<String>()
+                while (System.currentTimeMillis() < deadline) {
+                    val p = DatagramPacket(buf, buf.size)
+                    val got = runCatching { sock.receive(p); true }.getOrDefault(false)
+                    if (!got) break
+                    val text = String(p.data, 0, p.length, Charsets.UTF_8)
+                    if (text.contains(udn, ignoreCase = true)) continue
+                    val loc = extractHeader(text, "LOCATION") ?: continue
+                    val st = extractHeader(text, "ST") ?: "-"
+                    val srv = extractHeader(text, "SERVER")?.take(28) ?: "-"
+                    val entry = "$loc (ST=$st, $srv)"
+                    if (entry !in foundPeers) foundPeers += entry
+                }
+                if (foundPeers.isNotEmpty()) {
+                    PlaybackBridge.updatePeerDlnaSummary("同网其他DLNA应答：${foundPeers.first()}")
+                }
+            }
+        }
     }
 
     private suspend fun joinAllActiveInterfaces(
@@ -198,19 +248,19 @@ class DlnaSsdpResponder(
         }
     }
 
-    private fun extractStHeader(request: String): String {
-        for (rawLine in request.lineSequence()) {
+    private fun extractHeader(message: String, headerName: String): String? {
+        for (rawLine in message.lineSequence()) {
             val line = rawLine.trim()
             val colonIdx = line.indexOf(':')
             if (colonIdx > 0) {
                 val key = line.substring(0, colonIdx).trim()
-                if (key.equals("ST", ignoreCase = true)) {
+                if (key.equals(headerName, ignoreCase = true)) {
                     val value = line.substring(colonIdx + 1).trim().trim('"')
                     if (value.isNotEmpty()) return value
                 }
             }
         }
-        return "ssdp:all"
+        return null
     }
 
     private suspend fun handleMSearchAsync(stLine: String, remoteAddr: InetAddress, remotePort: Int) {
@@ -225,7 +275,6 @@ class DlnaSsdpResponder(
         val chosen = activeIfs.firstOrNull { it.ip.startsWith("$remotePrefix.") } ?: activeIfs.first()
 
         val stLower = stLine.lowercase(Locale.US)
-        // 忽略明显的路由器/网关探测，其余搜索一律给出标准 UPnP 1.0 回包
         if (stLower.contains("internetgatewaydevice") ||
             stLower.contains("wanipconnection") ||
             stLower.contains("wanpppconnection") ||
@@ -234,57 +283,77 @@ class DlnaSsdpResponder(
             return
         }
 
-        // 严格遵守 UPnP 1.0 第 1.3.3 节：
-        // 若手机搜指定 ST（如 AVTransport:1 或 MediaRenderer:1），首包返回精确一致的 ST；
-        // 若搜 ssdp:all，则返回全量服务列表。
+        // 关键修复 v1.4：
+        // 实测 iPhone 哔哩哔哩发送 ST=upnp:rootdevice，部分 iOS DLNA 解析库（如 CLUPnP/乐播SDK）
+        // 在收到回包时会二次校验 ST/USN 是否包含 MediaRenderer 或 AVTransport，且部分解析器对 Location 大小写敏感。
+        // 因此对 upnp:rootdevice 同时回复全部 4 条核心记录，并分别发送大写 LOCATION 与首字母大写 Location 两套头！
         val matchedTargets = when {
             stLower == "ssdp:all" -> advertiseTargets
-            advertiseTargets.any { it.equals(stLine, ignoreCase = true) } -> listOf(stLine)
-            stLower.contains("mediarenderer") ||
-                stLower.contains("avtransport") ||
-                stLower.contains("renderingcontrol") ||
-                stLower.contains("connectionmanager") ||
-                stLower.contains("rootdevice") -> listOf(
-                stLine,
+            stLower == "upnp:rootdevice" -> listOf(
+                "upnp:rootdevice",
+                "urn:schemas-upnp-org:device:MediaRenderer:1",
                 "urn:schemas-upnp-org:service:AVTransport:1",
-                "urn:schemas-upnp-org:device:MediaRenderer:1"
+                "urn:schemas-upnp-org:service:RenderingControl:1"
+            )
+            advertiseTargets.any { it.equals(stLine, ignoreCase = true) } -> listOf(
+                stLine,
+                "urn:schemas-upnp-org:device:MediaRenderer:1",
+                "urn:schemas-upnp-org:service:AVTransport:1"
             ).distinct()
             else -> listOf(
-                "urn:schemas-upnp-org:service:AVTransport:1",
-                "urn:schemas-upnp-org:device:MediaRenderer:1"
-            )
+                stLine,
+                "upnp:rootdevice",
+                "urn:schemas-upnp-org:device:MediaRenderer:1",
+                "urn:schemas-upnp-org:service:AVTransport:1"
+            ).distinct()
         }
 
         val rfcDate = formatHttpDate()
-        val packets = matchedTargets.map { st ->
-            val usn = if (st.equals("uuid:$udn", ignoreCase = true)) "uuid:$udn" else "uuid:$udn::$st"
-            buildString {
-                append("HTTP/1.1 200 OK\r\n")
-                append("CACHE-CONTROL: max-age=1800\r\n")
-                append("DATE: $rfcDate\r\n")
-                append("EXT:\r\n")
-                append("LOCATION: http://${chosen.ip}:$httpPort/description.xml\r\n")
-                append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.3\r\n")
-                append("ST: $st\r\n")
-                append("USN: $usn\r\n")
-                append("\r\n")
-            }.toByteArray(Charsets.UTF_8)
-        }
+        val upperPackets = buildReplyPackets(chosen.ip, matchedTargets, rfcDate, titleCase = false)
+        val titlePackets = buildReplyPackets(chosen.ip, matchedTargets, rfcDate, titleCase = true)
 
-        // 关键修复：优先直接从 UDP 1900 监听套接字（multicastSocket）原口单播回包（对齐 Macast / 标准电视），
-        // 50ms 后再通过 1900 端口与临时端口各补发一轮防 Wi-Fi 丢包
         var lastError = ""
-        val firstOk = sendViaPort1900(packets, remoteAddr, remotePort) { lastError = it }
-        delay(50L)
-        val secondOk = sendViaPort1900(packets, remoteAddr, remotePort) { if (lastError.isEmpty()) lastError = it }
-        val backupOk = sendViaEphemeral(packets, remoteAddr, remotePort) { if (lastError.isEmpty()) lastError = it }
+        val r1 = sendViaPort1900(upperPackets, remoteAddr, remotePort) { lastError = it }
+        delay(35L)
+        val r2 = sendViaPort1900(titlePackets, remoteAddr, remotePort) { if (lastError.isEmpty()) lastError = it }
+        val r3 = sendViaEphemeral(titlePackets, remoteAddr, remotePort) { if (lastError.isEmpty()) lastError = it }
 
-        if (firstOk || secondOk || backupOk) {
-            val mode = if (firstOk || secondOk) "1900原口OK" else "临时口OK"
-            PlaybackBridge.recordReplyOutcome(true, "$mode(${matchedTargets.size}条)")
+        if (r1 || r2 || r3) {
+            val mode = if (r1 || r2) "1900双格式OK" else "临时口双格式OK"
+            PlaybackBridge.recordReplyOutcome(true, "$mode(${matchedTargets.size}x2条)")
         } else {
             PlaybackBridge.recordReplyOutcome(false, lastError.ifEmpty { "UDP发送失败" })
         }
+    }
+
+    private fun buildReplyPackets(
+        ip: String,
+        targets: List<String>,
+        rfcDate: String,
+        titleCase: Boolean
+    ): List<ByteArray> = targets.map { st ->
+        val usn = if (st.equals("uuid:$udn", ignoreCase = true)) "uuid:$udn" else "uuid:$udn::$st"
+        buildString {
+            append("HTTP/1.1 200 OK\r\n")
+            if (titleCase) {
+                append("Cache-Control: max-age=1800\r\n")
+                append("Date: $rfcDate\r\n")
+                append("Ext:\r\n")
+                append("Location: http://$ip:$httpPort/description.xml\r\n")
+                append("Server: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.4\r\n")
+                append("ST: $st\r\n")
+                append("USN: $usn\r\n")
+            } else {
+                append("CACHE-CONTROL: max-age=1800\r\n")
+                append("DATE: $rfcDate\r\n")
+                append("EXT:\r\n")
+                append("LOCATION: http://$ip:$httpPort/description.xml\r\n")
+                append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.4\r\n")
+                append("ST: $st\r\n")
+                append("USN: $usn\r\n")
+            }
+            append("\r\n")
+        }.toByteArray(Charsets.UTF_8)
     }
 
     private fun sendViaPort1900(
@@ -345,13 +414,12 @@ class DlnaSsdpResponder(
                     append("LOCATION: http://${item.ip}:$httpPort/description.xml\r\n")
                     append("NT: $nt\r\n")
                     append("NTS: $nts\r\n")
-                    append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.3\r\n")
+                    append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.4\r\n")
                     append("USN: $usn\r\n")
                     append("\r\n")
                 }.toByteArray(Charsets.UTF_8)
             }
 
-            // 先用 1900 原口发 NOTIFY，若失败则降级为网卡绑定临时组播套接字
             val ok = sendViaPort1900(payloads, group, SSDP_PORT) {} || runCatching {
                 MulticastSocket(InetSocketAddress(item.ip, 0)).use { socket ->
                     item.nif?.let { nif -> runCatching { socket.networkInterface = nif } }
