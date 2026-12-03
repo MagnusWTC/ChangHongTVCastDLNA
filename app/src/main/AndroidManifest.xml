@@ -59,18 +59,30 @@
             android:enabled="true"
             android:exported="false" />
 
-        <!-- 多重开机/升级广播监听器（需安装后首次手动打开 App 解除停止态） -->
+        <!-- 系统级持久化 JobScheduler 开机/联网守护（即使 ROM 延迟或拦截开机广播，联网后也会由 system_server 拉起） -->
+        <service
+            android:name=".service.BootWatchdogJobService"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- 多重开机/待机唤醒/升级广播监听器（移除多余 DEFAULT category，提高长虹 Android 9 命中率） -->
         <receiver
             android:name=".receiver.BootCompletedReceiver"
             android:directBootAware="false"
             android:enabled="true"
             android:exported="true">
-            <intent-filter android:priority="999">
+            <intent-filter android:priority="1000">
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.REBOOT" />
+                <action android:name="android.intent.action.USER_PRESENT" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter android:priority="1000">
+                <action android:name="android.intent.action.MEDIA_MOUNTED" />
+                <data android:scheme="file" />
             </intent-filter>
         </receiver>
 

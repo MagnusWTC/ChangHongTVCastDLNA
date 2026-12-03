@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import com.hongcast.tv.BuildConfig
 import com.hongcast.tv.R
 import com.hongcast.tv.dlna.PlaybackBridge
+import com.hongcast.tv.service.BootWatchdogJobService
 import com.hongcast.tv.service.DlnaReceiverService
 import kotlinx.coroutines.launch
 
@@ -27,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvDiagLine: TextView
     private lateinit var tvLastSearchDetail: TextView
     private lateinit var tvPeerDlnaInfo: TextView
+    private lateinit var tvBootStatus: TextView
     private lateinit var tvBatteryStatus: TextView
     private lateinit var tvActionFeedback: TextView
     private lateinit var btnBatteryWhitelist: Button
@@ -44,6 +46,7 @@ class MainActivity : AppCompatActivity() {
         tvDiagLine = findViewById(R.id.tv_diag_line)
         tvLastSearchDetail = findViewById(R.id.tv_last_search_detail)
         tvPeerDlnaInfo = findViewById(R.id.tv_peer_dlna_info)
+        tvBootStatus = findViewById(R.id.tv_boot_status)
         tvBatteryStatus = findViewById(R.id.tv_battery_status)
         tvActionFeedback = findViewById(R.id.tv_action_feedback)
         btnBatteryWhitelist = findViewById(R.id.btn_battery_whitelist)
@@ -52,8 +55,14 @@ class MainActivity : AppCompatActivity() {
 
         tvDeviceName.text = BuildConfig.DEFAULT_DEVICE_NAME
 
+        PlaybackBridge.attachContext(this)
+        BootWatchdogJobService.schedulePersistentJobs(this)
+
         val intent = Intent(this, DlnaReceiverService::class.java).apply {
             putExtra(DlnaReceiverService.EXTRA_TRIGGER_SOURCE, "manual_home_launch")
+            if (DlnaReceiverService.isRunning) {
+                action = DlnaReceiverService.ACTION_REANNOUNCE
+            }
         }
         ContextCompat.startForegroundService(this, intent)
 
@@ -83,6 +92,10 @@ class MainActivity : AppCompatActivity() {
                     "最近外机搜索：等待 iPhone 哔哩哔哩点击「刷新」..."
                 }
                 tvPeerDlnaInfo.text = snap.peerDlnaSummary
+                val jobArmed = if (BootWatchdogJobService.isWatchdogArmed(this@MainActivity)) "已就绪" else "未注册"
+                val startTimePart = if (snap.serviceStartTime.isNotEmpty()) "(${snap.serviceStartTime})" else ""
+                tvBootStatus.text =
+                    "自启守护：当前服务=${snap.serviceStartSource}$startTimePart · 上次开机广播=${snap.lastBootBroadcastSummary} · Job守护=$jobArmed"
             }
         }
     }

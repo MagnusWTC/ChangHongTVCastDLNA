@@ -36,6 +36,8 @@ class DlnaSsdpResponder(
     private var listenJob: Job? = null
     private var notifyJob: Job? = null
     private val sendLock = Any()
+    private val joinLock = Any()
+    private val joinedIpSet = mutableSetOf<String>()
 
     @Volatile
     private var cachedInterfaces: List<BoundInterface> = emptyList()
@@ -51,6 +53,38 @@ class DlnaSsdpResponder(
 
     fun start(scope: CoroutineScope) {
         updateBoundIpDiagnostics()
+        startMulticastListener(scope)
+
+        // 每 3 秒主动巡检网卡并发送 ssdp:alive：
+        // 关键修复 v1.6：长虹开机后 Wi-Fi DHCP 通常需要 10~25 秒，
+        // 若开机瞬间尚未获取 IP，一旦 wlan0 拿到 IP 会在 3 秒内自动补加入 239.255.255.250 组播组！
+        notifyJob = scope.launch(Dispatchers.IO) {
+            delay(800L)
+            while (isActive) {
+                val sock = multicastSocket
+                if (sock == null || sock.isClosed) {
+                    if (listenJob?.isActive != true) {
+                        startMulticastListener(scope)
+                    }
+                } else {
+                    ensureMulticastJoined(sock, forceRejoin = false)
+                }
+                updateBoundIpDiagnostics()
+                sendNotifyAll("ssdp:alive")
+                delay(3_000L)
+            }
+        }
+
+        // 启动 2 秒后主动探测同机（长虹自带投屏）的 SSDP 响应报文，展示在屏幕用于对照
+        scope.launch(Dispatchers.IO) {
+            delay(2_000L)
+            probeOtherLocalDlna()
+        }
+    }
+
+    private fun startMulticastListener(scope: CoroutineScope) {
+        if (listenJob?.isActive == true) return
+        synchronized(joinLock) { joinedIpSet.clear() }
 
         listenJob = scope.launch(Dispatchers.IO) {
             runCatching {
@@ -68,8 +102,12 @@ class DlnaSsdpResponder(
                 val primary = cachedInterfaces.firstOrNull()
 
                 PlaybackBridge.updateNetworkDiagnostics(
-                    ssdpStatus = "SSDP 1900 监听中（原口 1900 回包 · 网卡：${joinedNames.joinToString(", ")}）",
-                    boundSummary = primary?.let { "${it.name} · ${it.ip}:$httpPort" } ?: "未检测到局域网 IP",
+                    ssdpStatus = if (joinedNames.isNotEmpty()) {
+                        "SSDP 1900 监听中（原口 1900 回包 · 网卡：${joinedNames.joinToString(", ")}）"
+                    } else {
+                        "SSDP 1900 已就绪（等待电视 Wi-Fi 分配 IP 后自动接入组播）"
+                    },
+                    boundSummary = primary?.let { "${it.name} · ${it.ip}:$httpPort" } ?: "等待电视 Wi-Fi 连接...",
                     localIpForTest = primary?.ip ?: ""
                 )
                 Log.i(TAG, "SSDP 已绑定网卡: ${joinedNames.joinToString(", ")}")
@@ -119,31 +157,35 @@ class DlnaSsdpResponder(
                 }
             }
         }
+    }
 
-        // 每 3 秒主动发送 ssdp:alive，同时刷新缓存网卡列表
-        notifyJob = scope.launch(Dispatchers.IO) {
-            while (isActive) {
-                updateBoundIpDiagnostics()
-                sendNotifyAll("ssdp:alive")
-                delay(3_000L)
-            }
-        }
-
-        // 启动 2 秒后主动探测同机（长虹自带投屏）的 SSDP 响应报文，展示在屏幕用于对照
+    fun onNetworkChanged(scope: CoroutineScope, reason: String) {
         scope.launch(Dispatchers.IO) {
-            delay(2_000L)
-            probeOtherLocalDlna()
+            Log.i(TAG, "收到网络/唤醒变更事件($reason)，自动重绑 SSDP 组播并补发上线广播")
+            // Wi-Fi 刚连接时略等 500ms 确保路由与 IPv4 彻底生效
+            delay(500L)
+            val socket = multicastSocket
+            if (socket == null || socket.isClosed) {
+                startMulticastListener(scope)
+                delay(400L)
+            } else {
+                ensureMulticastJoined(socket, forceRejoin = true)
+            }
+            updateBoundIpDiagnostics()
+            sendNotifyAll("ssdp:alive")
+            delay(300L)
+            sendNotifyAll("ssdp:alive")
         }
     }
 
     fun triggerImmediateAnnounce(scope: CoroutineScope) {
         scope.launch(Dispatchers.IO) {
             val socket = multicastSocket
-            if (socket != null && !socket.isClosed) {
-                runCatching {
-                    val group = InetAddress.getByName(SSDP_ADDR)
-                    joinAllActiveInterfaces(socket, group, InetSocketAddress(group, SSDP_PORT))
-                }
+            if (socket == null || socket.isClosed) {
+                startMulticastListener(scope)
+                delay(400L)
+            } else {
+                ensureMulticastJoined(socket, forceRejoin = true)
             }
             updateBoundIpDiagnostics()
             sendNotifyAll("ssdp:alive")
@@ -159,6 +201,7 @@ class DlnaSsdpResponder(
         runCatching { sendNotifyAll("ssdp:byebye") }
         runCatching { multicastSocket?.close() }
         multicastSocket = null
+        synchronized(joinLock) { joinedIpSet.clear() }
     }
 
     private fun probeOtherLocalDlna() {
@@ -210,21 +253,56 @@ class DlnaSsdpResponder(
             attempts++
         }
 
-        val joinedNames = mutableListOf<String>()
-        for (item in activeIfs) {
-            val nif = item.nif ?: continue
-            runCatching {
-                socket.joinGroup(groupSocketAddr, nif)
-                joinedNames += "${item.name}(${item.ip})"
-            }.onFailure {
-                Log.w(TAG, "网卡 ${item.name} 加入组播失败: ${it.message}")
-            }
-        }
+        val joinedNames = ensureMulticastJoined(socket, forceRejoin = true)
         if (joinedNames.isEmpty()) {
             runCatching {
                 socket.joinGroup(group)
-                joinedNames += "default"
             }
+        }
+        return joinedNames
+    }
+
+    private fun ensureMulticastJoined(socket: MulticastSocket, forceRejoin: Boolean): List<String> {
+        if (socket.isClosed) return emptyList()
+        val activeIfs = refreshInterfaces()
+        if (activeIfs.isEmpty()) return emptyList()
+
+        val group = InetAddress.getByName(SSDP_ADDR)
+        val groupSocketAddr = InetSocketAddress(group, SSDP_PORT)
+        var newlyJoined = false
+        val joinedNames = mutableListOf<String>()
+
+        synchronized(joinLock) {
+            if (forceRejoin) {
+                joinedIpSet.clear()
+            }
+            for (item in activeIfs) {
+                val nif = item.nif
+                if (nif != null) {
+                    if (item.ip !in joinedIpSet) {
+                        runCatching {
+                            socket.joinGroup(groupSocketAddr, nif)
+                            joinedIpSet.add(item.ip)
+                            newlyJoined = true
+                            Log.i(TAG, "网卡 ${item.name}(${item.ip}) 已加入 239.255.255.250 组播组")
+                        }.onFailure {
+                            Log.w(TAG, "网卡 ${item.name} 加入组播失败: ${it.message}")
+                        }
+                    }
+                    if (item.ip in joinedIpSet) {
+                        joinedNames += "${item.name}(${item.ip})"
+                    }
+                }
+            }
+        }
+
+        if (newlyJoined && joinedNames.isNotEmpty()) {
+            val primary = activeIfs.firstOrNull()
+            PlaybackBridge.updateNetworkDiagnostics(
+                ssdpStatus = "SSDP 1900 监听中（原口 1900 回包 · 网卡：${joinedNames.joinToString(", ")}）",
+                boundSummary = primary?.let { "${it.name} · ${it.ip}:$httpPort" } ?: "未检测到局域网 IP",
+                localIpForTest = primary?.ip ?: ""
+            )
         }
         return joinedNames
     }
@@ -340,7 +418,7 @@ class DlnaSsdpResponder(
                 append("Date: $rfcDate\r\n")
                 append("Ext:\r\n")
                 append("Location: http://$ip:$httpPort/description.xml\r\n")
-                append("Server: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.4\r\n")
+                append("Server: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.6\r\n")
                 append("ST: $st\r\n")
                 append("USN: $usn\r\n")
             } else {
@@ -348,7 +426,7 @@ class DlnaSsdpResponder(
                 append("DATE: $rfcDate\r\n")
                 append("EXT:\r\n")
                 append("LOCATION: http://$ip:$httpPort/description.xml\r\n")
-                append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.4\r\n")
+                append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.6\r\n")
                 append("ST: $st\r\n")
                 append("USN: $usn\r\n")
             }
@@ -414,7 +492,7 @@ class DlnaSsdpResponder(
                     append("LOCATION: http://${item.ip}:$httpPort/description.xml\r\n")
                     append("NT: $nt\r\n")
                     append("NTS: $nts\r\n")
-                    append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.4\r\n")
+                    append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.6\r\n")
                     append("USN: $usn\r\n")
                     append("\r\n")
                 }.toByteArray(Charsets.UTF_8)

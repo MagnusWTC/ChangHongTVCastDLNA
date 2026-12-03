@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 object PlaybackBridge {
@@ -24,6 +27,9 @@ object PlaybackBridge {
     data class Snapshot(
         val serviceReady: Boolean = false,
         val deviceName: String = "",
+        val serviceStartSource: String = "未记录",
+        val serviceStartTime: String = "",
+        val lastBootBroadcastSummary: String = "暂无开机广播记录",
         val ssdpStatus: String = "正在初始化 SSDP 组播...",
         val boundSummary: String = "检测局域网网卡中...",
         val localIpForTest: String = "",
@@ -55,6 +61,9 @@ object PlaybackBridge {
         data class Seek(val positionMs: Long) : ControlCommand
     }
 
+    private const val PREFS_BOOT = "hongcast_boot_prefs"
+    private const val KEY_LAST_BOOT = "last_boot_summary"
+
     private var appContext: Context? = null
     private var lastVolumeBeforeMute: Int = 50
 
@@ -67,8 +76,41 @@ object PlaybackBridge {
     private val _commands = MutableSharedFlow<ControlCommand>(extraBufferCapacity = 16)
     val commands: SharedFlow<ControlCommand> = _commands.asSharedFlow()
 
+    private fun nowShortTime(): String {
+        return SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+    }
+
     fun attachContext(context: Context) {
-        appContext = context.applicationContext
+        val app = context.applicationContext
+        appContext = app
+        val saved = runCatching {
+            app.getSharedPreferences(PREFS_BOOT, Context.MODE_PRIVATE)
+                .getString(KEY_LAST_BOOT, null)
+        }.getOrNull()
+        if (!saved.isNullOrBlank()) {
+            _snapshot.update { it.copy(lastBootBroadcastSummary = saved) }
+        }
+    }
+
+    fun recordBootBroadcast(context: Context, source: String) {
+        val summary = "$source @ ${nowShortTime()}"
+        runCatching {
+            context.applicationContext
+                .getSharedPreferences(PREFS_BOOT, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LAST_BOOT, summary)
+                .apply()
+        }
+        _snapshot.update { it.copy(lastBootBroadcastSummary = summary) }
+    }
+
+    fun recordServiceStarted(source: String) {
+        _snapshot.update {
+            it.copy(
+                serviceStartSource = source,
+                serviceStartTime = nowShortTime()
+            )
+        }
     }
 
     fun setServiceReady(ready: Boolean, deviceName: String) {

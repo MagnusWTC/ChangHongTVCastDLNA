@@ -84,10 +84,20 @@
         android:textSize="12sp" />
 
     <TextView
+        android:id="@+id/tv_boot_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:fontFamily="monospace"
+        android:text="自启守护：初始化中..."
+        android:textColor="#FBBF24"
+        android:textSize="13sp" />
+
+    <TextView
         android:id="@+id/tv_battery_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="14dp"
         android:text="后台保活状态：检查中..."
         android:textColor="#94A3B8"
         android:textSize="15sp" />

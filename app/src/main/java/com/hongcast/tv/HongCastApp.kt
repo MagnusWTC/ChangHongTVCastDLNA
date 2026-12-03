@@ -4,9 +4,12 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.hongcast.tv.service.BootWatchdogJobService
 import com.hongcast.tv.service.KeepAliveWorker
 import java.util.concurrent.TimeUnit
 
@@ -15,6 +18,7 @@ class HongCastApp : Application() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        BootWatchdogJobService.schedulePersistentJobs(this)
         if (BuildConfig.ENABLE_WORK_KEEP_ALIVE) {
             scheduleKeepAliveWatchdog()
         }
@@ -36,13 +40,19 @@ class HongCastApp : Application() {
     }
 
     private fun scheduleKeepAliveWatchdog() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
         val request = PeriodicWorkRequestBuilder<KeepAliveWorker>(
             15, TimeUnit.MINUTES
-        ).build()
+        )
+            .setConstraints(constraints)
+            .build()
 
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             KeepAliveWorker.WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }
