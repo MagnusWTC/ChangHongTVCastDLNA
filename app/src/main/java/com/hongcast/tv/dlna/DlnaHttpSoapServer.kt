@@ -8,7 +8,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
+import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
@@ -19,23 +21,65 @@ import java.util.TimeZone
 import java.util.UUID
 
 class DlnaHttpSoapServer(
-    private val port: Int,
+    private val preferredPort: Int,
     private val udn: String,
     private val friendlyName: String
 ) {
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
 
-    fun start(scope: CoroutineScope) {
+    @Volatile
+    var actualPort: Int = preferredPort
+        private set
+
+    fun bindExclusivePortAndStart(scope: CoroutineScope): Int {
+        // 关键修复 v1.5：
+        // 长虹 Android 9 内置投屏（libupnp）默认占用 192.168.x.x:49152。
+        // 若我们用 reuseAddress=true 绑定 0.0.0.0:49152，Linux 内核虽不报错但会把所有请求路由给自带投屏！
+        // 因此主动避开 49152，并逐一探测端口是否已被占用，确保独占一个完全空闲的 HTTP 端口。
+        val candidates = buildList {
+            if (preferredPort != 49152) add(preferredPort)
+            for (p in 59152..59170) {
+                if (p != preferredPort) add(p)
+            }
+            add(0) // 终极兜底：由系统分配绝对空闲端口
+        }
+
+        val localIps = collectLocalIpv4Addresses()
+        var boundSocket: ServerSocket? = null
+
+        for (candidate in candidates) {
+            if (candidate != 0 && isPortAlreadyAccepting(localIps, candidate)) {
+                Log.w(TAG, "端口 $candidate 已被电视其他投屏服务占用，自动跳过")
+                continue
+            }
+            val ss = runCatching {
+                ServerSocket().apply {
+                    reuseAddress = false
+                    bind(InetSocketAddress(candidate))
+                }
+            }.getOrNull()
+
+            if (ss != null) {
+                boundSocket = ss
+                break
+            }
+        }
+
+        val ss = boundSocket ?: run {
+            PlaybackBridge.updateNetworkDiagnostics(
+                ssdpStatus = "HTTP 服务无法分配空闲端口"
+            )
+            return preferredPort
+        }
+
+        serverSocket = ss
+        actualPort = ss.localPort
+        PlaybackBridge.updateActiveHttpPort(actualPort)
+        Log.i(TAG, "DLNA HTTP/SOAP 服务已独占绑定端口 $actualPort")
+
         acceptJob = scope.launch(Dispatchers.IO) {
             runCatching {
-                val ss = ServerSocket().apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(port))
-                }
-                serverSocket = ss
-                Log.i(TAG, "DLNA HTTP/SOAP 服务已监听端口 $port")
-
                 while (isActive && !ss.isClosed) {
                     val client = ss.accept()
                     launch(Dispatchers.IO) { runCatching { handleClient(client) } }
@@ -44,11 +88,43 @@ class DlnaHttpSoapServer(
                 if (isActive) {
                     Log.e(TAG, "HTTP 服务监听异常: ${it.message}")
                     PlaybackBridge.updateNetworkDiagnostics(
-                        ssdpStatus = "HTTP 端口 $port 绑定失败: ${it.message}"
+                        ssdpStatus = "HTTP 端口 $actualPort 异常: ${it.message}"
                     )
                 }
             }
         }
+        return actualPort
+    }
+
+    private fun collectLocalIpv4Addresses(): List<String> {
+        val ips = mutableListOf("127.0.0.1")
+        runCatching {
+            val ifs = NetworkInterface.getNetworkInterfaces()
+            while (ifs != null && ifs.hasMoreElements()) {
+                val nif = ifs.nextElement()
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        addr.hostAddress?.let { ips += it }
+                    }
+                }
+            }
+        }
+        return ips.distinct()
+    }
+
+    private fun isPortAlreadyAccepting(ips: List<String>, portToCheck: Int): Boolean {
+        for (ip in ips) {
+            val occupied = runCatching {
+                Socket().use { probe ->
+                    probe.connect(InetSocketAddress(ip, portToCheck), 120)
+                }
+                true
+            }.getOrDefault(false)
+            if (occupied) return true
+        }
+        return false
     }
 
     fun stop() {
@@ -104,7 +180,7 @@ class DlnaHttpSoapServer(
 
             PlaybackBridge.recordHttpRequest("$method $path")
             val hostBase = headers["host"]?.takeIf { it.isNotBlank() }
-                ?: "${client.localAddress.hostAddress}:$port"
+                ?: "${client.localAddress.hostAddress}:$actualPort"
             val isHead = method == "HEAD"
 
             when {
@@ -332,7 +408,7 @@ class DlnaHttpSoapServer(
     <manufacturerURL>https://www.changhong.com</manufacturerURL>
     <modelDescription>Changhong Android 9 DLNA Digital Media Renderer</modelDescription>
     <modelName>HongCast TV DMR</modelName>
-    <modelNumber>1.2</modelNumber>
+    <modelNumber>1.5</modelNumber>
     <modelURL>https://www.changhong.com</modelURL>
     <serialNumber>HC-ANDROID9-001</serialNumber>
     <UDN>uuid:$udn</UDN>
@@ -388,7 +464,7 @@ class DlnaHttpSoapServer(
             append("EXT:\r\n")
             append("Content-Type: $contentType\r\n")
             append("Content-Length: ${bodyBytes.size}\r\n")
-            append("Server: Android/9.0 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.2\r\n")
+            append("Server: Android/9.0 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.5\r\n")
             append("Connection: close\r\n")
             for ((k, v) in extraHeaders) {
                 append("$k: $v\r\n")

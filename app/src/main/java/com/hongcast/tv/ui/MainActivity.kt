@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
                 tvStatusText.text = snap.ssdpStatus
                 tvIpAddress.text = "绑定网卡：${snap.boundSummary}（v${BuildConfig.VERSION_NAME}）"
                 tvSafariTestUrl.text = if (snap.localIpForTest.isNotEmpty()) {
-                    "手机 Safari 连通自测：http://${snap.localIpForTest}:${BuildConfig.DLNA_HTTP_PORT}/description.xml"
+                    "手机 Safari 连通自测：http://${snap.localIpForTest}:${snap.activeHttpPort}/description.xml"
                 } else {
                     "手机 Safari 连通自测：等待电视获取局域网 IP..."
                 }

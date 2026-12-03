@@ -85,20 +85,24 @@ class DlnaReceiverService : Service() {
             ?: "changhong-tv"
         val udn = UUID.nameUUIDFromBytes("hongcast-$androidId".toByteArray()).toString()
 
-        httpServer = DlnaHttpSoapServer(
-            port = BuildConfig.DLNA_HTTP_PORT,
-            udn = udn,
-            friendlyName = BuildConfig.DEFAULT_DEVICE_NAME
-        ).also { it.start(serviceScope) }
+        serviceScope.launch(Dispatchers.IO) {
+            val server = DlnaHttpSoapServer(
+                preferredPort = BuildConfig.DLNA_HTTP_PORT,
+                udn = udn,
+                friendlyName = BuildConfig.DEFAULT_DEVICE_NAME
+            )
+            val exclusivePort = server.bindExclusivePortAndStart(serviceScope)
+            httpServer = server
 
-        ssdpResponder = DlnaSsdpResponder(
-            context = applicationContext,
-            udn = udn,
-            httpPort = BuildConfig.DLNA_HTTP_PORT
-        ).also { it.start(serviceScope) }
+            ssdpResponder = DlnaSsdpResponder(
+                context = applicationContext,
+                udn = udn,
+                httpPort = exclusivePort
+            ).also { it.start(serviceScope) }
 
-        PlaybackBridge.setServiceReady(true, BuildConfig.DEFAULT_DEVICE_NAME)
-        Log.i(TAG, "纯 Kotlin DLNA DMR 服务已启动: ${BuildConfig.DEFAULT_DEVICE_NAME}")
+            PlaybackBridge.setServiceReady(true, BuildConfig.DEFAULT_DEVICE_NAME)
+            Log.i(TAG, "纯 Kotlin DLNA DMR 服务已启动: ${BuildConfig.DEFAULT_DEVICE_NAME} (HTTP 独占端口 $exclusivePort)")
+        }
     }
 
     private fun observeIncomingCastRequests() {

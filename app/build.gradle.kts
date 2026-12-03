@@ -15,11 +15,11 @@ android {
         // 让 DlnaReceiverService 收到 iPhone 哔哩哔哩的 SetAVTransportURI 指令时，
         // 无需悬浮窗权限、无需 ADB 授权即可直接从后台拉起全屏硬解播放器。
         targetSdk = 28
-        versionCode = 5
-        versionName = "1.4.0-ch-android9"
+        versionCode = 6
+        versionName = "1.5.0-ch-android9"
 
         buildConfigField("String", "DEFAULT_DEVICE_NAME", "\"长虹客厅影院\"")
-        buildConfigField("int", "DLNA_HTTP_PORT", "49152")
+        buildConfigField("int", "DLNA_HTTP_PORT", "59152")
         buildConfigField("boolean", "LAUNCH_UI_ON_BOOT", "false")
         buildConfigField("boolean", "PREFER_HW_DECODER", "true")
         buildConfigField("boolean", "BILI_HEADER_COMPAT", "true")

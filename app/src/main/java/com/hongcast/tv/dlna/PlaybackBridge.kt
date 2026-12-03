@@ -27,6 +27,7 @@ object PlaybackBridge {
         val ssdpStatus: String = "正在初始化 SSDP 组播...",
         val boundSummary: String = "检测局域网网卡中...",
         val localIpForTest: String = "",
+        val activeHttpPort: Int = 59152,
         val notifySentCount: Int = 0,
         val mSearchCount: Int = 0,
         val selfSearchCount: Int = 0,
@@ -86,6 +87,10 @@ object PlaybackBridge {
                 localIpForTest = localIpForTest ?: it.localIpForTest
             )
         }
+    }
+
+    fun updateActiveHttpPort(port: Int) {
+        _snapshot.update { it.copy(activeHttpPort = port) }
     }
 
     fun recordNotifySent() {

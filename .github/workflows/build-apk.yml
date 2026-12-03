@@ -44,6 +44,6 @@ jobs:
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.4.${{ github.run_number }}
-          name: 虹影投屏 Android 9 (v1.4.${{ github.run_number }})
+          tag_name: v1.5.${{ github.run_number }}
+          name: 虹影投屏 Android 9 (v1.5.${{ github.run_number }})
           files: HongCastTV-Android9.apk
