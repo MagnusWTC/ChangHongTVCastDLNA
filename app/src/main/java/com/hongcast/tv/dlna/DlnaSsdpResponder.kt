@@ -55,23 +55,29 @@ class DlnaSsdpResponder(
         updateBoundIpDiagnostics()
         startMulticastListener(scope)
 
-        // 每 3 秒主动巡检网卡并发送 ssdp:alive：
-        // 关键修复 v1.6：长虹开机后 Wi-Fi DHCP 通常需要 10~25 秒，
-        // 若开机瞬间尚未获取 IP，一旦 wlan0 拿到 IP 会在 3 秒内自动补加入 239.255.255.250 组播组！
+        // 启动阶段每 3 秒快速巡检网卡（保障开机 Wi-Fi DHCP 慢连 10~25 秒内自动补加入 239.255.255.250 组播组），
+        // 稳定上线并完成首轮连发后降频至 20 秒一次 ssdp:alive，避免触发路由器或 iOS/Android 组播限流。
         notifyJob = scope.launch(Dispatchers.IO) {
             delay(800L)
+            var stableAliveCount = 0
             while (isActive) {
                 val sock = multicastSocket
-                if (sock == null || sock.isClosed) {
+                val joinedNow = if (sock == null || sock.isClosed) {
                     if (listenJob?.isActive != true) {
                         startMulticastListener(scope)
                     }
+                    false
                 } else {
-                    ensureMulticastJoined(sock, forceRejoin = false)
+                    ensureMulticastJoined(sock, forceRejoin = false).isNotEmpty()
                 }
                 updateBoundIpDiagnostics()
-                sendNotifyAll("ssdp:alive")
-                delay(3_000L)
+                val hasIp = joinedNow || cachedInterfaces.isNotEmpty()
+                if (hasIp) {
+                    sendNotifyAll("ssdp:alive")
+                    stableAliveCount++
+                }
+                val nextDelay = if (!hasIp || stableAliveCount < 2) 3_000L else 20_000L
+                delay(nextDelay)
             }
         }
 
@@ -356,34 +362,41 @@ class DlnaSsdpResponder(
         if (stLower.contains("internetgatewaydevice") ||
             stLower.contains("wanipconnection") ||
             stLower.contains("wanpppconnection") ||
-            stLower.contains("wancommoninterface")
+            stLower.contains("wancommoninterface") ||
+            stLower.contains("mediaserver") ||
+            stLower.contains("contentdirectory") ||
+            stLower.contains("dial-multiscreen")
         ) {
             return
         }
 
-        // 关键修复 v1.4：
-        // 实测 iPhone 哔哩哔哩发送 ST=upnp:rootdevice，部分 iOS DLNA 解析库（如 CLUPnP/乐播SDK）
-        // 在收到回包时会二次校验 ST/USN 是否包含 MediaRenderer 或 AVTransport，且部分解析器对 Location 大小写敏感。
-        // 因此对 upnp:rootdevice 同时回复全部 4 条核心记录，并分别发送大写 LOCATION 与首字母大写 Location 两套头！
+        // 兼容 iOS/Android 各类投屏 SDK（CLUPnP / Cling / CyberLink / 乐播 / 字节投屏）：
+        // 对 upnp:rootdevice 同时回复全部核心记录，并分别发送大写 LOCATION 与首字母大写 Location 两套头。
         val matchedTargets = when {
             stLower == "ssdp:all" -> advertiseTargets
             stLower == "upnp:rootdevice" -> listOf(
                 "upnp:rootdevice",
                 "urn:schemas-upnp-org:device:MediaRenderer:1",
                 "urn:schemas-upnp-org:service:AVTransport:1",
-                "urn:schemas-upnp-org:service:RenderingControl:1"
+                "urn:schemas-upnp-org:service:RenderingControl:1",
+                "urn:schemas-upnp-org:service:ConnectionManager:1"
             )
             advertiseTargets.any { it.equals(stLine, ignoreCase = true) } -> listOf(
                 stLine,
                 "urn:schemas-upnp-org:device:MediaRenderer:1",
                 "urn:schemas-upnp-org:service:AVTransport:1"
             ).distinct()
-            else -> listOf(
+            stLower.contains("mediarenderer") ||
+                stLower.contains("avtransport") ||
+                stLower.contains("renderingcontrol") ||
+                stLower.contains("connectionmanager") ||
+                stLower.contains("dlna") -> listOf(
                 stLine,
                 "upnp:rootdevice",
                 "urn:schemas-upnp-org:device:MediaRenderer:1",
                 "urn:schemas-upnp-org:service:AVTransport:1"
             ).distinct()
+            else -> return
         }
 
         val rfcDate = formatHttpDate()
@@ -418,7 +431,7 @@ class DlnaSsdpResponder(
                 append("Date: $rfcDate\r\n")
                 append("Ext:\r\n")
                 append("Location: http://$ip:$httpPort/description.xml\r\n")
-                append("Server: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.6\r\n")
+                append("Server: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.7\r\n")
                 append("ST: $st\r\n")
                 append("USN: $usn\r\n")
             } else {
@@ -426,7 +439,7 @@ class DlnaSsdpResponder(
                 append("DATE: $rfcDate\r\n")
                 append("EXT:\r\n")
                 append("LOCATION: http://$ip:$httpPort/description.xml\r\n")
-                append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.6\r\n")
+                append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.7\r\n")
                 append("ST: $st\r\n")
                 append("USN: $usn\r\n")
             }
@@ -492,7 +505,7 @@ class DlnaSsdpResponder(
                     append("LOCATION: http://${item.ip}:$httpPort/description.xml\r\n")
                     append("NT: $nt\r\n")
                     append("NTS: $nts\r\n")
-                    append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.6\r\n")
+                    append("SERVER: Linux/4.9 UPnP/1.0 DLNADOC/1.50 HongCastTV/1.7\r\n")
                     append("USN: $usn\r\n")
                     append("\r\n")
                 }.toByteArray(Charsets.UTF_8)

@@ -78,12 +78,12 @@ class MainActivity : AppCompatActivity() {
                 tvStatusText.text = snap.ssdpStatus
                 tvIpAddress.text = "绑定网卡：${snap.boundSummary}（v${BuildConfig.VERSION_NAME}）"
                 tvSafariTestUrl.text = if (snap.localIpForTest.isNotEmpty()) {
-                    "手机 Safari 连通自测：http://${snap.localIpForTest}:${snap.activeHttpPort}/description.xml"
+                    "手机浏览器自测/实时日志：http://${snap.localIpForTest}:${snap.activeHttpPort}/debug"
                 } else {
-                    "手机 Safari 连通自测：等待电视获取局域网 IP..."
+                    "手机浏览器自测/实时日志：等待电视获取局域网 IP..."
                 }
                 tvDiagLine.text =
-                    "抓包计数：主动广播 ${snap.notifySentCount} 次 · 外机搜索 ${snap.mSearchCount} 次（已回包 ${snap.replySentCount} 次）· HTTP ${snap.httpRequestCount} 次"
+                    "抓包计数：主动广播 ${snap.notifySentCount} 次 · 外机搜索 ${snap.mSearchCount} 次（已回包 ${snap.replySentCount} 次）· HTTP ${snap.httpRequestCount} 次 · GENA订阅 ${snap.genaSubscriberCount}"
                 tvLastSearchDetail.text = if (snap.lastSearcherIp.isNotEmpty()) {
                     val stAll = snap.seenSearchTargets.joinToString(", ")
                     val httpSuffix = if (snap.lastHttpPath.isNotEmpty()) " | HTTP=${snap.lastHttpPath}" else ""

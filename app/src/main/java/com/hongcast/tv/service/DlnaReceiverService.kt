@@ -189,8 +189,11 @@ class DlnaReceiverService : Service() {
                 // targetSdk = 28 在 Android 9 上允许从后台服务直接无缝拉起全屏播放页
                 val intent = Intent(applicationContext, CastPlayerActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra(CastPlayerActivity.EXTRA_SESSION_ID, request.sessionId)
                     putExtra(CastPlayerActivity.EXTRA_MEDIA_URI, request.mediaUri)
                     putExtra(CastPlayerActivity.EXTRA_MEDIA_TITLE, request.title)
+                    putExtra(CastPlayerActivity.EXTRA_PROTOCOL_INFO, request.protocolInfo)
+                    putExtra(CastPlayerActivity.EXTRA_MIME_HINT, request.mimeTypeHint)
                 }
                 startActivity(intent)
             }
